@@ -83,10 +83,10 @@
     "Transformação": [
       { "sub": "Transformação", "rank": 1, "name": "Defesa Transmutada",           "deps": ["Primeiro Ideal"],                   "reqStat": null,          "reqVal": 0 },
       { "sub": "Transformação", "rank": 2, "name": "Aparagem Transmutada",         "deps": ["Defesa Transmutada"],               "reqStat": null,          "reqVal": 0 },
-      { "sub": "Transformação", "rank": 1, "name": "Manipulação de Fluxos Distante","deps": ["Aparagem Transmutada"],            "reqStat": null,          "reqVal": 0 },
-      { "sub": "Transformação", "rank": 2, "name": "Transformação Persistente",    "deps": ["Manipulação de Fluxos Distante"],   "reqStat": "Trasformacao","reqVal": 2 },
-      { "sub": "Transformação", "rank": 3, "name": "Transmutação Viva",            "deps": ["Primeiro Ideal"],                   "reqStat": null,          "reqVal": 0 },
-      { "sub": "Transformação", "rank": 4, "name": "Transmutar Sangue",            "deps": ["Transmutação Viva"],                "reqStat": null,          "reqVal": 0 },
+      { "sub": "Transformação", "rank": 3, "name": "Manipulação de Fluxos Distante","deps": ["Aparagem Transmutada"],            "reqStat": null,          "reqVal": 0 },
+      { "sub": "Transformação", "rank": 4, "name": "Transformação Persistente",    "deps": ["Manipulação de Fluxos Distante"],   "reqStat": "Transformacao","reqVal": 2 },
+      { "sub": "Transformação", "rank": 1, "name": "Transmutação Viva",            "deps": ["Primeiro Ideal"],                   "reqStat": null,          "reqVal": 0 },
+      { "sub": "Transformação", "rank": 2, "name": "Transmutar Sangue",            "deps": ["Transmutação Viva"],                "reqStat": null,          "reqVal": 0 },
       { "sub": "Transformação", "rank": 3, "name": "Transmutar Chama",             "deps": ["Aparagem Transmutada"],             "reqStat": null,          "reqVal": 0 },
       { "sub": "Transformação", "rank": 4, "name": "Transmutador Expansivo",       "deps": ["Transmutar Chama"],                 "reqStat": null,          "reqVal": 0 }
     ],

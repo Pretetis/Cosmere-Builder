@@ -3294,6 +3294,37 @@ body.setting-misto .sidebar-header h1 {
 .sc-card-badge { position: absolute; top: 10px; right: 12px; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #9a98a0; }
 .sc-cancel { margin-top: 22px; }
 
+/* Entrada rápida: últimos personagens salvos */
+.sc-recents { margin: 0 auto 30px; max-width: 980px; text-align: left; }
+.sc-recents-title {
+  font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase; color: #8a8792;
+  margin-bottom: 10px; text-align: center;
+}
+.sc-recents-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.sc-recent {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 10px 12px; border-radius: 10px;
+  border: 1px solid #2a2a36;
+  background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.01));
+  color: #e8e6e3; font: inherit; cursor: pointer; text-align: left;
+  transition: transform 0.2s ease, border-color 0.2s, box-shadow 0.2s;
+}
+.sc-recent:hover { transform: translateY(-2px); }
+.sc-recent--stormlight:hover { border-color: #d4a853; box-shadow: 0 0 18px rgba(212,168,83,0.16); }
+.sc-recent--mistborn:hover   { border-color: #7cc4ff; box-shadow: 0 0 18px rgba(124,196,255,0.16); }
+.sc-recent--misto:hover      { border-color: #c9b6ff; box-shadow: 0 0 18px rgba(201,182,255,0.14); }
+.sc-recent-art {
+  flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
+  background: #1a1a22 center / cover no-repeat; border: 1px solid #3a3a46;
+}
+.sc-recent-info { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.sc-recent-name {
+  font-family: 'Cinzel', serif; font-size: 14px; font-weight: 700; color: #ece8e1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sc-recent-meta, .sc-recent-date { font-size: 11px; color: #9a98a0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-recent-date { color: #6f6d76; }
+
 /* ---- Perfil: era, bênçãos, chip do cenário ---- */
 .pm-setting-chip {
   margin-left: auto; margin-right: 8px;

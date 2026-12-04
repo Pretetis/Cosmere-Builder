@@ -270,18 +270,31 @@ const App = (() => {
     return sum;
   }
 
-  function getPericiaPointsRemaining() {
-    return getPointsAvailable().totalPericia - getPericiaPointsSpent();
-  }
-
-  function getTalentPointsRemaining() {
+  // Saldo de perícia/talento. Os pontos livres do nível 21+ servem para os dois:
+  // o que passar da cota fixa de um lado consome os pontos livres.
+  function getPointBudget() {
+    const pts = getPointsAvailable();
     let bonus = 0;
     // Humanos: +1 bônus ancestral (1º = Rank 0 de classe mundana, 2º = mesma classe)
     // Cantores: +1 bônus (Mudar Forma grátis, 1º = nova forma Cantor, 2º = Rank 0 classe mundana)
     if (state.profile.level >= 1 && (state.profile.race === 'human' || state.profile.race === 'singer')) {
       bonus = 1;
     }
-    return getPointsAvailable().totalTalents + bonus - state.spentTalents;
+    const pericia = pts.totalPericia - getPericiaPointsSpent();     // cota fixa de perícia
+    const talento = pts.totalTalents + bonus - state.spentTalents;  // cota fixa de talento
+    const flexLeft = pts.totalFlex - Math.max(0, -pericia) - Math.max(0, -talento);
+    return { pericia, talento, flex: pts.totalFlex, flexLeft };
+  }
+
+  // Inclui os pontos livres ainda não usados pelo outro lado
+  function getPericiaPointsRemaining() {
+    const b = getPointBudget();
+    return b.pericia + b.flex - Math.max(0, -b.talento);
+  }
+
+  function getTalentPointsRemaining() {
+    const b = getPointBudget();
+    return b.talento + b.flex - Math.max(0, -b.pericia);
   }
 
   function getDefenses() {
@@ -2243,11 +2256,19 @@ const App = (() => {
     const attrRem = getAttrPointsRemaining();
     const perRem = getPericiaPointsRemaining();
     const talRem = getTalentPointsRemaining();
+    const b = getPointBudget();
+
+    // Nível 21+: mostra a cota própria de cada um e os pontos livres à parte
+    const flexHtml = b.flex > 0 ? `
+      <span class="point-badge ${b.flexLeft < 0 ? 'danger' : ''}" title="Nível 21+: cada ponto livre vira 1 graduação de perícia OU 1 talento">Livre: <span class="val">${b.flexLeft}</span></span>` : '';
+    // Com pontos livres, o excesso aparece só no "Livre" negativo
+    const perShow = b.flex > 0 ? Math.max(b.pericia, 0) : perRem;
+    const talShow = b.flex > 0 ? Math.max(b.talento, 0) : talRem;
 
     el.innerHTML = `
       <span class="point-badge ${attrRem < 0 ? 'danger' : ''}">Atrib: <span class="val">${attrRem}</span></span>
-      <span class="point-badge ${perRem < 0 ? 'danger' : ''}">Pericia: <span class="val">${perRem}</span></span>
-      <span class="point-badge ${talRem < 0 ? 'danger' : ''}">Talento: <span class="val">${talRem}</span></span>
+      <span class="point-badge ${perShow < 0 ? 'danger' : ''}">Pericia: <span class="val">${perShow}</span></span>
+      <span class="point-badge ${talShow < 0 ? 'danger' : ''}">Talento: <span class="val">${talShow}</span></span>${flexHtml}
     `;
   }
 
@@ -3094,6 +3115,24 @@ const App = (() => {
     renderSidebar();
     renderClassTabs();
     rebuildTree();
+    // Versões antigas davam um ponto de atributo a mais no nível 5: tira esse ponto
+    // do atributo mais alto e marca o save para ser regravado já corrigido
+    let extra = -getAttrPointsRemaining();
+    if (extra > 0 && state.profile.level >= 5) {
+      const keys = Object.keys(CosData.ATTRIBUTES);
+      const top = keys.reduce((a, b) => (state.attributes[b] > state.attributes[a] ? b : a));
+      if (state.attributes[top] > 0) {
+        state.attributes[top]--;
+        if (data.attributes) data.attributes[top] = state.attributes[top];
+        data._attrFixed = true;
+        extra--;
+        renderSidebar();
+        notify(`Corrigido: o nível 5 não dá ponto de atributo. Foi tirado 1 ponto de ${CosData.ATTRIBUTES[top].abbr}; se preferir, mova o ponto para outro atributo.`);
+      }
+    }
+    if (extra > 0) {
+      notify(`Este personagem tem ${extra} ponto(s) de atributo a mais que o permitido. Remova ${extra} para corrigir.`);
+    }
   }
 
   // Volta para a tela inicial (escolha de cenário). O personagem atual é fechado.
@@ -3142,9 +3181,42 @@ const App = (() => {
         { key: 'misto', title: 'Misto', sub: 'Roshar + Scadrial', img: 'svg/mundos/Cosmere.svg',
           desc: 'Tudo junto: trilhas unificadas, Ordens Radiantes e caminhos Metalnascidos no mesmo personagem.' },
       ];
+      // Entrada rápida: últimos personagens salvos no navegador
+      const recents = mode === 'change' ? [] : SavesManager.getRecentSaves(4);
+      const esc = t => String(t ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+      const recentArt = r => {
+        if (r.portrait) return r.portrait;
+        const race = r.summary.race || 'human';
+        const file = race === 'human'
+          ? (r.summary.setting === 'mistborn' ? 'human_mistborn' : 'human')
+          : { singer: 'singer', kandra: 'kandra', koloss: 'kollos_blood' }[race];
+        return file ? `assets/thumbs/${file}.jpg` : '';
+      };
+      const recentsHtml = recents.length ? `
+          <div class="sc-recents">
+            <div class="sc-recents-title">Continuar de onde parou</div>
+            <div class="sc-recents-list">
+              ${recents.map(r => {
+                const s = r.summary;
+                const paths = [...(s.classes || []), s.radiantClass, s.metalborn].filter(Boolean).join(' · ');
+                const setting = { stormlight: 'Cosmere', mistborn: 'Mistborn', misto: 'Misto' }[s.setting || 'stormlight'];
+                return `
+                <button class="sc-recent sc-recent--${esc(s.setting || 'stormlight')}" type="button" data-save="${r.id}">
+                  <span class="sc-recent-art" style="background-image:url('${esc(recentArt(r))}')"></span>
+                  <span class="sc-recent-info">
+                    <span class="sc-recent-name">${esc(s.name || 'Sem Nome')}</span>
+                    <span class="sc-recent-meta">${setting} · Nível ${s.level || 1}${paths ? ' · ' + esc(paths) : ''}</span>
+                    <span class="sc-recent-date">${esc(r.dateLabel)}</span>
+                  </span>
+                </button>`;
+              }).join('')}
+            </div>
+          </div>` : '';
+
       overlay.innerHTML = `
         <div class="sc-mist"></div>
         <div class="sc-content">
+          ${recentsHtml}
           <div class="sc-kicker">${mode === 'change' ? 'Trocar cenário' : 'Cosmere RPG · Novo personagem'}</div>
           <h1 class="sc-title">Onde sua história acontece?</h1>
           <p class="sc-subtitle">${mode === 'change'
@@ -3184,6 +3256,10 @@ const App = (() => {
       // Os saves e a importação abrem por cima; se carregarem um personagem, a tela fecha
       overlay.querySelector('.sc-load')?.addEventListener('click', () => SavesManager.showSavesModal());
       overlay.querySelector('.sc-import')?.addEventListener('click', () => importFromPDF());
+      // applySaveData fecha a tela inicial sozinho (via _chooserClose)
+      overlay.querySelectorAll('.sc-recent').forEach(btn => {
+        btn.addEventListener('click', () => SavesManager.loadSave(Number(btn.dataset.save)));
+      });
       overlay.querySelectorAll('.sc-card').forEach(card => {
         card.addEventListener('click', () => {
           const key = card.dataset.setting;
@@ -3887,7 +3963,8 @@ const App = (() => {
         notify('Gaste todos os seus pontos de atributo disponíveis antes de subir de nível!');
         return;
       }
-      if (getPericiaPointsRemaining() > 0) {
+      // Pontos livres (nível 21+) podem virar talento, então só cobra a cota fixa de perícia
+      if (getPointBudget().pericia > 0) {
         notify('Gaste todos os seus pontos de perícia disponíveis antes de subir de nível!');
         return;
       }

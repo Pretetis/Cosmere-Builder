@@ -125,7 +125,7 @@ const CosData = (() => {
       periciaRanks = 4; talents = 1; ancestryBonus = true;
     } else if (lvl <= 5) {
       tier = 1;
-      attrPoints = (lvl === 3 || lvl === 5) ? 1 : 0;
+      attrPoints = (lvl === 3) ? 1 : 0; // livro: +1 nos níveis 3, 6, 9, 12, 15 e 18
       hpGain = 5; maxRank = 2; periciaRanks = 2; talents = 1;
       ancestryBonus = false;
     } else if (lvl <= 10) {
@@ -149,10 +149,12 @@ const CosData = (() => {
     } else {
       tier = 5;
       attrPoints = 0; hpGain = 1; maxRank = 5;
-      periciaRanks = 0; talents = (lvl === 21) ? 1 : 0;
+      periciaRanks = 0; talents = (lvl === 21) ? 1 : 0; // nível 21: talento bônus de ancestralidade
       ancestryBonus = (lvl === 21);
     }
-    LEVEL_TABLE.push({ level: lvl, tier, attrPoints, hpGain, maxRank, periciaRanks, talents, ancestryBonus });
+    // Livro: do nível 21 em diante, +1 graduação de perícia OU +1 talento por nível
+    const flexPoints = lvl >= 21 ? 1 : 0;
+    LEVEL_TABLE.push({ level: lvl, tier, attrPoints, hpGain, maxRank, periciaRanks, talents, flexPoints, ancestryBonus });
   }
 
   // --- CLASSES & SUBCLASSES ---
@@ -504,17 +506,19 @@ const CosData = (() => {
 
   // Compute total points available at a given level
   function computePointsAtLevel(level) {
-    let totalAttr = 0, totalPericia = 0, totalTalents = 0, totalAncestry = 0;
+    let totalAttr = 0, totalPericia = 0, totalTalents = 0, totalAncestry = 0, totalFlex = 0;
     let maxPericiaRank = 2;
     for (let i = 0; i < LEVEL_TABLE.length && LEVEL_TABLE[i].level <= level; i++) {
       const row = LEVEL_TABLE[i];
       totalAttr += row.attrPoints;
       totalPericia += row.periciaRanks;
       totalTalents += row.talents;
+      totalFlex += row.flexPoints || 0;
       if (row.ancestryBonus) totalAncestry++;
       maxPericiaRank = row.maxRank;
     }
-    return { totalAttr, totalPericia, totalTalents, totalAncestry, maxPericiaRank };
+    // totalFlex: pontos livres (nível 21+) que viram perícia ou talento
+    return { totalAttr, totalPericia, totalTalents, totalAncestry, totalFlex, maxPericiaRank };
   }
 
   // Map English stat name to pericia key
