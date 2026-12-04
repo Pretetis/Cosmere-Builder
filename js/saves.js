@@ -199,9 +199,9 @@ const SavesManager = (() => {
         const saves = getSaves();
         const sv   = saves.find(s => s.id === id);
         if (!sv) { _notify('Save não encontrado'); return; }
-        _applyState(sv);
+        // Avisa antes: applyState pode emitir um aviso próprio que deve ficar visível
+        applyAndPersist(saves, sv);
         hideSavesModal();
-        _notify(`${sv.summary?.name || 'Personagem'} carregado!`);
       });
     });
 
@@ -236,6 +236,40 @@ const SavesManager = (() => {
     });
   }
 
-  return { init, showSavesModal, hideSavesModal };
+  // ---- ENTRADA RÁPIDA (tela inicial) ----
+
+  // Saves mais recentes primeiro, só com o que o card precisa
+  function getRecentSaves(limit = 4) {
+    return getSaves()
+      .slice()
+      .sort((a, b) => new Date(b.savedAt || 0) - new Date(a.savedAt || 0))
+      .slice(0, limit)
+      .map(sv => ({
+        id:        sv.id,
+        dateLabel: formatSaveDate(sv.savedAt),
+        summary:   sv.summary || buildSaveSummary(sv),
+        portrait:  sv.profile?.portrait || null,
+      }));
+  }
+
+  // Carrega e, se o app corrigiu algo ao abrir (ex.: ponto extra do nível 5), regrava o save
+  function applyAndPersist(saves, sv) {
+    _notify(`${sv.summary?.name || 'Personagem'} carregado!`);
+    _applyState(sv);
+    if (sv._attrFixed) {
+      delete sv._attrFixed;
+      writeSaves(saves);
+    }
+  }
+
+  function loadSave(id) {
+    const saves = getSaves();
+    const sv = saves.find(s => s.id === id);
+    if (!sv) { _notify('Save não encontrado'); return false; }
+    applyAndPersist(saves, sv);
+    return true;
+  }
+
+  return { init, showSavesModal, hideSavesModal, getRecentSaves, loadSave };
 
 })();
