@@ -770,7 +770,11 @@ const SkillRenderer = (() => {
       const subSkills = skills.filter(s => s.sub === sub);
       const branchAngle = subAngles[subIdx];
 
-      const rank1Skills = subSkills.filter(s => s.rank === 1);
+      // Começos de galho: rank 1, ou qualquer talento que saia direto do talento-chave
+      // (ex.: Investido no Vínculo Radiante). Sem isso ele não é posicionado e some.
+      const fromRoot = d => d === root.name || d === 'Primeiro Ideal';
+      const rank1Skills = subSkills.filter(s =>
+        s.rank === 1 || (s.deps.length > 0 && s.deps.every(fromRoot)));
 
       rank1Skills.forEach((r1, branchIdx) => {
         // Offset each rank1 branch slightly from the main direction
