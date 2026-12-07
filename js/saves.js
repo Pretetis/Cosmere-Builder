@@ -133,7 +133,7 @@ const SavesManager = (() => {
             ...(s.radiantClass ? [s.radiantClass] : []),
             ...(s.metalborn ? [s.metalborn] : []),
           ].join(' · ') || '—';
-          const settingTxt = { stormlight: 'Cosmere', mistborn: 'Mistborn', misto: 'Misto' }[s.setting || 'stormlight'];
+          const settingTxt = { stormlight: 'Stormlight', mistborn: 'Mistborn', misto: 'Misto' }[s.setting || 'stormlight'];
           const dateTxt = formatSaveDate(sv.savedAt);
           return `
             <div class="sm-slot" data-id="${sv.id}">
