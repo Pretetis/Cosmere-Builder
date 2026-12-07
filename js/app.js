@@ -143,7 +143,7 @@ const App = (() => {
       name: '',
       race: 'human',
       level: 1,
-      setting: 'stormlight',  // 'stormlight' (Cosmere) | 'mistborn' | 'misto'
+      setting: 'stormlight',  // 'stormlight' (Stormlight) | 'mistborn' | 'misto'
       era: 'livre',           // Mistborn: 1 | 2 | 'livre'
       kandraBlessing: null,
       metalborn: null,        // { path, allo: [metalKey], feru: [metalKey] }
@@ -3034,7 +3034,7 @@ const App = (() => {
     }
   }
 
-  // Troca de cenário (Cosmere / Mistborn / Misto). Reduzir o cenário só é permitido
+  // Troca de cenário (Stormlight / Mistborn / Misto). Reduzir o cenário só é permitido
   // se nada desbloqueado ficar escondido.
   function blockersForSetting(setting) {
     if (setting === 'misto') return [];
@@ -3174,7 +3174,7 @@ const App = (() => {
       overlay.id = 'setting-chooser';
       overlay.className = 'setting-chooser';
       const cards = [
-        { key: 'stormlight', title: 'Cosmere', sub: 'Roshar · Stormlight', img: 'svg/mundos/roshar.svg',
+        { key: 'stormlight', title: 'Stormlight', sub: 'Roshar', img: 'svg/mundos/roshar.svg',
           desc: 'Ordens Radiantes, Surtos, Cantores e as especializações do Stormlight Handbook.' },
         { key: 'mistborn', title: 'Mistborn', sub: 'Scadrial · Eras 1 e 2', img: 'svg/mundos/scadrial.svg',
           desc: 'Alomancia, Feruquemia, Kandra, Sangue-Koloss e as especializações do Mistborn Handbook.' },
@@ -3199,7 +3199,7 @@ const App = (() => {
               ${recents.map(r => {
                 const s = r.summary;
                 const paths = [...(s.classes || []), s.radiantClass, s.metalborn].filter(Boolean).join(' · ');
-                const setting = { stormlight: 'Cosmere', mistborn: 'Mistborn', misto: 'Misto' }[s.setting || 'stormlight'];
+                const setting = { stormlight: 'Stormlight', mistborn: 'Mistborn', misto: 'Misto' }[s.setting || 'stormlight'];
                 return `
                 <button class="sc-recent sc-recent--${esc(s.setting || 'stormlight')}" type="button" data-save="${r.id}">
                   <span class="sc-recent-art" style="background-image:url('${esc(recentArt(r))}')"></span>
@@ -3849,6 +3849,13 @@ const App = (() => {
       getBasicAbilities,
       notify,
     });
+    ThemedSheet.init({
+      getState:        () => ({ ...state, attributes: effectiveAttributes() }),
+      getDerivedStats: getDerivedStats,
+      getBasicAbilities,
+      notify,
+    });
+    document.getElementById('btn-themed-sheet')?.addEventListener('click', () => ThemedSheet.open());
 
     // Bind UI
     bindUI();
@@ -4056,7 +4063,7 @@ const App = (() => {
       updateBookPdfUI();
     });
     // Radiant wheel close button + backdrop (Escape key)
-    // Selo do cenário: troca Cosmere / Mistborn / Misto
+    // Selo do cenário: troca Stormlight / Mistborn / Misto
     document.getElementById('setting-badge')?.addEventListener('click', changeSetting);
     document.getElementById('btn-home')?.addEventListener('click', goHome);
     document.addEventListener('keydown', e => {

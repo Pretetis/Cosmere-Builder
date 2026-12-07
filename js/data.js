@@ -87,7 +87,7 @@ const CosData = (() => {
   // --- CENÁRIO DE JOGO ---
   // 'stormlight' (Cosmere/Roshar), 'mistborn' (Scadrial) ou 'misto' (ambos)
   const SETTINGS = {
-    stormlight: { name: 'Cosmere',  sub: 'Roshar · Stormlight' },
+    stormlight: { name: 'Stormlight', sub: 'Roshar' },
     mistborn:   { name: 'Mistborn', sub: 'Scadrial · Nascidos da Bruma' },
     misto:      { name: 'Misto',    sub: 'Roshar + Scadrial' },
   };

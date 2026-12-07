@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 120" fill="currentColor">
+  <!-- Estaca hemalúrgica: cabeça chata, colar e haste longa afinando até a ponta -->
+  <path d="M7 3 Q20 0 33 3 L30 10 Q20 12.5 10 10 Z"/>
+  <path d="M12 12.5 H28 L27 17 H13 Z"/>
+  <path fill-rule="evenodd" d="M13.5 19 H26.5 L23.2 100 L20 117 L16.8 100 Z
+           M19.2 26 H20.8 L20.5 92 H19.5 Z"/>
+</svg>
