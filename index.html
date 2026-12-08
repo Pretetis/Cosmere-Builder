@@ -295,6 +295,21 @@
         <div id="metalborn-select"></div>
       </div>
 
+      <!-- Estacas Hemalúrgicas (Mistborn / Misto) -->
+      <div class="sidebar-section" id="spikes-section" style="display:none">
+        <h2>Estacas Hemalúrgicas</h2>
+        <div id="spikes-select"></div>
+      </div>
+
+      <!-- Objetivos e Marcos (combinados com o Mestre) -->
+      <div class="sidebar-section sidebar-section--collapsible collapsed" id="goals-section">
+        <h2 class="collapsible-header" id="goals-toggle">
+          <span>Objetivos e Marcos <span class="goals-count" id="goals-count"></span></span>
+          <span class="collapse-arrow">&#9660;</span>
+        </h2>
+        <div id="goals-list" class="collapsible-body"></div>
+      </div>
+
       <!-- Bottom bar -->
       <div class="bottom-bar">
         <div class="save-load-row" style="margin-bottom: 8px;">
@@ -343,6 +358,8 @@
   </div>
 
   <!-- Three.js from CDN (r152 for MeshPhysicalMaterial clearcoat) -->
+  <!-- Hemalurgia: rachaduras e véu vermelho conforme as estacas -->
+  <div id="hemalurgy-veil" aria-hidden="true"></div>
   <script src="https://cdn.jsdelivr.net/npm/three@0.152.0/build/three.min.js"></script>
   <!-- pdf-lib for character sheet export -->
   <script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>

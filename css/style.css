@@ -3542,3 +3542,134 @@ body.setting-misto .sidebar-header h1 {
 .book-backup-row .btn { flex: 1; font-size: 11px; }
 .book-backup-row .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .book-backup-note { font-size: 10px; color: var(--text-muted); padding: 4px 2px 0; line-height: 1.4; }
+
+/* ============================================================
+   HEMALURGIA — o site se deteriora conforme as estacas (1 a 3)
+   ============================================================ */
+#hemalurgy-veil { position: fixed; inset: 0; pointer-events: none; z-index: 50; opacity: 0; transition: opacity 1.2s ease; }
+#hemalurgy-veil .veil-shard { position: absolute; left: 50%; top: 50%; width: min(70vh, 60vw); height: min(70vh, 60vw);
+  transform: translate(-50%, -50%); background: #ff3a2a; opacity: .07;
+  -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat;
+  animation: hema-shard 4.2s ease-in-out infinite; }
+#hemalurgy-veil .veil-shard.harmonia { background: #e0b040; }
+@keyframes hema-shard { 0%, 100% { opacity: .05; } 12% { opacity: .1; } 34% { opacity: .09; } }
+#hemalurgy-veil svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; mix-blend-mode: screen; }
+body.hemalurgy #hemalurgy-veil { opacity: 1; }
+body.hemalurgy-1 #hemalurgy-veil { background: radial-gradient(ellipse at center, transparent 62%, rgba(120, 12, 8, .16) 100%); }
+body.hemalurgy-1 #hemalurgy-veil svg { opacity: .35; }
+body.hemalurgy-2 #hemalurgy-veil { background: radial-gradient(ellipse at center, transparent 52%, rgba(130, 12, 8, .28) 100%); }
+body.hemalurgy-2 #hemalurgy-veil svg { opacity: .5; }
+body.hemalurgy-3 #hemalurgy-veil { background: radial-gradient(ellipse at center, transparent 40%, rgba(140, 10, 6, .40) 100%);
+  animation: hema-pulse 4.2s ease-in-out infinite; }
+body.hemalurgy-3 #hemalurgy-veil svg { opacity: .65; }
+@keyframes hema-pulse { 0%, 100% { opacity: .85; } 12% { opacity: 1; } 24% { opacity: .9; } 34% { opacity: 1; } }
+body.hemalurgy-2 #viewport canvas { filter: saturate(.85) sepia(.12) hue-rotate(-8deg); }
+body.hemalurgy-3 #viewport canvas { filter: saturate(.7) sepia(.25) hue-rotate(-14deg) contrast(1.05); }
+body.hemalurgy #sidebar { border-right-color: rgba(170, 40, 30, .35); }
+body.hemalurgy-2 #sidebar, body.hemalurgy-3 #sidebar { box-shadow: inset -1px 0 0 rgba(200, 50, 35, .35), 8px 0 30px -12px rgba(150, 20, 10, .45); }
+body.hemalurgy-3 #sidebar h2 { color: #e07a6a; }
+
+#spikes-section h2 { display: flex; align-items: center; gap: 6px; }
+.spike-stage { font-size: 12px; font-weight: 600; color: #e0806f; margin-bottom: 8px; }
+.spike-stage small { display: block; font-weight: 400; font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+.spike-stage small b { color: #ff7b66; }
+.spike-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; margin-bottom: 6px; border-radius: 8px;
+  background: linear-gradient(90deg, rgba(150, 25, 15, .16), transparent); border: 1px solid rgba(180, 50, 35, .3); }
+.spike-ic { width: 12px; height: 34px; filter: invert(1) sepia(1) saturate(4) hue-rotate(-30deg) brightness(.85)
+  drop-shadow(0 0 4px rgba(255, 60, 40, .5)); }
+.spike-txt { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.spike-txt b { color: var(--metal-color); font-size: 13px; }
+.spike-txt span { font-size: 11px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spike-del { background: none; border: none; color: var(--text-muted); font-size: 18px; cursor: pointer; padding: 0 4px; }
+.spike-del:hover { color: #ff6b5a; }
+.spike-add-btn { border-color: rgba(180, 50, 35, .45) !important; color: #e0806f !important; }
+.spike-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; border: 1px dashed rgba(180, 50, 35, .45); }
+.spike-form select, .spike-form input { width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--bg-card);
+  color: var(--text-primary); border: 1px solid var(--border); font-size: 12px; }
+.spike-form-btns { display: flex; gap: 6px; }
+.spike-form-btns .btn { flex: 1; }
+.spike-limit { font-size: 11px; color: var(--text-muted); padding: 4px 2px; }
+
+/* ---- Estaca sendo cravada (animação, no estilo do juramento) ---- */
+#spike-overlay { position: fixed; inset: 0; z-index: 9999; background: radial-gradient(ellipse at 50% 45%, rgba(40, 6, 4, .96), rgba(6, 2, 2, .985) 70%);
+  opacity: 0; transition: opacity .45s ease; overflow: hidden; cursor: pointer; }
+#spike-overlay.visible { opacity: 1; }
+#spike-overlay.fade-out { opacity: 0; transition: opacity .6s ease; }
+#spike-overlay.impact { animation: sc-shake .5s cubic-bezier(.36, .07, .19, .97); }
+@keyframes sc-shake {
+  10%, 90% { transform: translate(-2px, 1px); } 20%, 80% { transform: translate(5px, -3px); }
+  30%, 50%, 70% { transform: translate(-9px, 4px); } 40%, 60% { transform: translate(9px, -2px); } }
+.sc-spike { position: absolute; width: 64px; height: 192px; transform: translate(-50%, -160vh) rotate(8deg); }
+.sc-spike i { position: absolute; inset: 0; display: block;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--metal) 55%, #000), var(--metal) 45%, #fff 55%, color-mix(in srgb, var(--metal) 70%, #000));
+  -webkit-mask: url(../svg/Mistborn/Estaca.svg) center / contain no-repeat; mask: url(../svg/Mistborn/Estaca.svg) center / contain no-repeat;
+  filter: drop-shadow(0 0 10px rgba(255, 60, 40, .0)); transition: filter .4s ease; }
+#spike-overlay.strike .sc-spike { transform: translate(-50%, 0) rotate(8deg); transition: transform .55s cubic-bezier(.7, 0, .95, .6); }
+#spike-overlay.impact .sc-spike i { filter: drop-shadow(0 0 14px rgba(255, 50, 30, .85)) drop-shadow(0 0 40px rgba(200, 20, 10, .6)); }
+.sc-flash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 50%, rgba(255, 70, 40, .55), transparent 55%); opacity: 0; }
+#spike-overlay.impact .sc-flash { animation: sc-flash 1.1s ease-out forwards; }
+@keyframes sc-flash { 0% { opacity: 0; } 8% { opacity: 1; } 100% { opacity: .18; } }
+.sc-cracks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.sc-crack { fill: none; stroke: #ff3a24; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(255, 40, 20, .9)); stroke-dasharray: 600; stroke-dashoffset: 600; opacity: .9; }
+.sc-crack.thin { stroke-width: 1.2; opacity: .7; }
+#spike-overlay.impact .sc-crack { animation: sc-draw .9s cubic-bezier(.2, .8, .3, 1) forwards; animation-delay: var(--d); }
+@keyframes sc-draw { to { stroke-dashoffset: 0; } }
+.sc-text { position: absolute; left: 0; right: 0; text-align: center; font-family: 'Cinzel', serif; pointer-events: none; }
+.sc-metal { font-size: 30px; font-weight: 700; letter-spacing: .5em; color: #f4e6e2; text-transform: uppercase;
+  opacity: 0; filter: blur(8px); transition: all 1s ease; text-shadow: 0 0 18px rgba(255, 60, 40, .6); }
+.sc-effect { margin-top: 10px; font-size: 16px; letter-spacing: .18em; color: var(--metal); opacity: 0; transition: opacity 1s ease .3s; }
+.sc-stage { margin-top: 26px; font-size: 14px; font-style: italic; letter-spacing: .12em; color: #ff6a55; opacity: 0; transform: translateY(6px); transition: all 1.2s ease; }
+#spike-overlay.words .sc-metal { opacity: 1; filter: blur(0); letter-spacing: .22em; }
+#spike-overlay.words .sc-effect { opacity: 1; }
+#spike-overlay.stage .sc-stage { opacity: 1; transform: none; }
+
+/* ---- Objetivos e Marcos (cap. 8: três marcos de história por objetivo) ---- */
+#goals-section .collapsible-body { max-height: none; }
+.goals-count { font-family: 'Inter', sans-serif; font-size: 10px; font-weight: 600; letter-spacing: 0; color: var(--accent-gold);
+  margin-left: 4px; }
+.goals-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; margin: 0 0 8px; }
+.goals-base { display: grid; gap: 6px; margin-bottom: 10px; }
+.goals-base label { display: flex; flex-direction: column; gap: 3px; font-size: 10px; text-transform: uppercase; letter-spacing: .6px;
+  color: var(--text-muted); }
+.goals-sub { font-family: 'Cinzel', serif; font-size: 11px; letter-spacing: .6px; color: var(--text-secondary);
+  margin: 12px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
+#goals-list input[type="text"], #goals-list textarea { width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--bg-card);
+  color: var(--text-primary); border: 1px solid var(--border); font-size: 12px; font-family: inherit; text-transform: none; letter-spacing: 0; }
+#goals-list textarea { resize: vertical; min-height: 34px; }
+#goals-list input:focus, #goals-list textarea:focus { outline: none; border-color: var(--accent-gold); }
+.goal-row { position: relative; padding: 8px 8px 8px 12px; margin-bottom: 8px; border-radius: 8px; border: 1px solid var(--border);
+  background: linear-gradient(90deg, rgba(212, 168, 83, .07), transparent 60%); }
+.goal-row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent-gold); opacity: .7; }
+.goal-row.metal::before { background: var(--metal-color, var(--accent-gold)); }
+.goal-row.done { opacity: .72; }
+.goal-row.done::before { background: var(--accent-green); }
+.goal-top { display: flex; align-items: center; gap: 6px; }
+.goal-top input { flex: 1; font-weight: 600; }
+.goal-title { flex: 1; font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.goal-title small { display: block; font-size: 10.5px; font-weight: 400; color: var(--text-secondary); }
+.goal-del { background: none; border: none; color: var(--text-muted); font-size: 17px; cursor: pointer; padding: 0 3px; line-height: 1; }
+.goal-del:hover { color: #ff6b5a; }
+.goal-marks { display: flex; align-items: center; gap: 6px; margin: 7px 0 6px; font-size: 10px; text-transform: uppercase;
+  letter-spacing: .6px; color: var(--text-muted); }
+.goal-marks .gm { width: 17px; height: 17px; transform: rotate(45deg); border: 1.5px solid var(--accent-gold); background: transparent;
+  border-radius: 3px; cursor: pointer; padding: 0; transition: background .15s, box-shadow .15s; }
+.goal-marks .gm + .gm { margin-left: 4px; }
+.goal-marks .gm.on { background: var(--accent-gold); box-shadow: 0 0 8px var(--glow-gold); }
+.goal-marks .gm.has-note:not(.on) { border-style: dashed; }
+.goal-marks .gm:disabled { cursor: default; }
+.goal-row.metal .gm { border-color: var(--metal-color, var(--accent-gold)); }
+.goal-row.metal .gm.on { background: var(--metal-color, var(--accent-gold)); box-shadow: 0 0 8px var(--metal-color, var(--glow-gold)); }
+.goal-notes-btn { margin-left: auto; background: none; border: none; color: var(--text-secondary); font-size: 11px; cursor: pointer;
+  text-transform: none; letter-spacing: 0; }
+.goal-notes-btn:hover { color: var(--accent-gold); }
+.goal-notes { display: grid; gap: 5px; margin-bottom: 6px; }
+.goal-notes label { font-size: 10px; color: var(--text-muted); display: flex; flex-direction: column; gap: 2px; }
+.goal-reward-txt { font-size: 11px; color: var(--text-secondary); line-height: 1.35; }
+.goal-reward-txt b { color: var(--accent-gold); font-weight: 600; }
+.goal-actions { display: flex; gap: 6px; margin-top: 6px; }
+.goal-actions .btn { flex: 1; font-size: 11px; padding: 5px 8px; }
+.goal-done-tag { font-size: 9.5px; text-transform: uppercase; letter-spacing: .8px; color: var(--accent-green);
+  border: 1px solid rgba(74, 222, 128, .4); border-radius: 10px; padding: 1px 7px; white-space: nowrap; }
+.goal-add-btn { border-color: rgba(212, 168, 83, .45) !important; color: var(--accent-gold) !important; background: rgba(212, 168, 83, .05) !important; }
+.goals-done-list summary { cursor: pointer; font-size: 11px; color: var(--text-secondary); margin: 8px 0 6px; }

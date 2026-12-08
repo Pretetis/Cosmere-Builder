@@ -211,10 +211,31 @@ var PdfExtractor = (function () {
     /\n\s*Culture\s*\n/,
   ];
 
+  // Guia de Regras de Mistborn em pt-BR: mesma estrutura do Handbook (ícones de
+  // ativação desenhados, seções "Alomancia de X" + linha de categoria, "Usando…")
+  const PTMB_STOP_PATTERNS = [
+    /\n\s*(?:Usando|Usos Criativos|Complica[cç][oõ]es)\b[^\n]{0,40}\n/,
+    /\n\s*Talentos\s+de\s+(?:Alomancia|Feruquemia)\b/,
+    // Página-resumo da árvore: o card do talento-chave abre com "Nome (talento-chave de X)"
+    /\n[^\n]{3,60}\(talento-chave\s*\n?\s*de [^)\n]*\)\s*\n/i,
+    /\n[^\n]{0,24}\n?[^\n]{0,24}\n\s*(?:F[ií]sico|Mental|Aprimoramento|Temporal|[A-ZÀ-Ýa-zà-ý ]{3,20}\s+[–—]\s+Metal)\s*[–—]/,
+    /\n\s*(?:Ancestralidade|Criando um|Criando uma|Escolhendo )\b/,
+    /\n\s*(?:Agentes|Emiss[aá]rios|Ca[cç]adores|L[ií]deres|Eruditos|Guerreiros) de Scadrial/,
+    /\n\s*[A-ZÀ-Ý]{2,}(?:[ &.'’-]+[A-ZÀ-Ý]{2,})+\s*(?:\n|$)/,
+    // Abertura da próxima Arte: "Feruquemia de Latão \n Calor – Metal Cognitivo"
+    /\n\s*(?:Alomancia|Feruquemia)\s+de\s+[A-ZÀ-Ý][^\n]{0,20}\n?[^\n]{0,30}\s[–—]\s+Metal\b/,
+    // Abertura da próxima trilha: epígrafe com travessão e "Erudito Trilha Heroica"
+    /\n\s*—\s?[A-ZÀ-Ý][^\n]*/,
+    /\n\s*[A-ZÀ-Ý][a-zà-ý]+\s*\n?\s*Trilha Heroica\b/,
+    /\n\s*Especializa[cç][oõ]es de\b/,
+  ];
+
   // Trunca `text` na primeira ocorrência de qualquer padrão de parada
   function truncateAtStop(text, lang = 'pt') {
     let cut = text.length;
-    for (const re of lang === 'en' ? [...STOP_PATTERNS, ...EN_STOP_PATTERNS] : STOP_PATTERNS) {
+    const pats = lang === 'en' ? [...STOP_PATTERNS, ...EN_STOP_PATTERNS]
+      : lang === 'ptmb' ? [...STOP_PATTERNS, ...PTMB_STOP_PATTERNS] : STOP_PATTERNS;
+    for (const re of pats) {
       const m = re.exec(text);
       if (m && m.index < cut) cut = m.index;
     }
@@ -228,11 +249,15 @@ var PdfExtractor = (function () {
   // Remove rodapés/cabeçalhos de página que aparecem no MEIO do bloco de
   // descrição, entre "Ativação:" e o texto real. Sem isso, truncateAtStop
   // cortaria no primeiro "Capítulo X:" (rodapé) e devolveria descrição vazia.
-  function stripPageArtifacts(text) {
+  function stripPtFooters(text) {
     return text
       .replace(/\d{1,3}\s+Cap[ií]tulo\s+\d+\s*[:–][^\n]*\n?/g, ' ')
       .replace(/Cap[ií]tulo\s+\d+\s*[:–][^\n]{0,80}\s+\d{1,3}\s*\n?/g, ' ')
-      .replace(/Licenciado para[^\n]*\n?/g, ' ')
+      .replace(/Licenciado para[^\n]*\n?/g, ' ');
+  }
+
+  function stripPageArtifacts(text) {
+    return stripPtFooters(text)
       // Rodapés do Mistborn Handbook: "Chapter 4: Heroic Paths 82" / "82 Chapter 4: …",
       // que o PDF.js pode quebrar em linhas ou intercalar no meio de um parágrafo
       .replace(EN_FOOTER_RE, ' ')
@@ -268,8 +293,8 @@ var PdfExtractor = (function () {
               const isHeader = /[\n\r]\s*(?:R\d+\s+|[★∞▶▷↻*\d]\s+)?$/.test(rawCtx) || /[.!?]\s+$/.test(rawCtx);
               // No livro em inglês, nomes de ações ("Burn Cadmium") aparecem no meio
               // das regras; só é cabeçalho se vier seguido do bloco do talento/poder.
-              const followsBlock = lang !== 'en' ||
-                /^[^\n]{0,60}\n?\s*(?:Prerequisites?|Activation|Duration)\s*:/i.test(window.substring(rIdx + name.length, rIdx + name.length + 160));
+              const followsBlock = lang === 'pt' ||
+                /^[^\n]{0,60}\n?\s*(?:Prerequisites?|Activation|Duration|Pr[ée]-?requisitos|Ativa[cç][aã]o|Dura[cç][aã]o)\s*:/i.test(window.substring(rIdx + name.length, rIdx + name.length + 160));
               if (isHeader && followsBlock) {
                 cut = rIdx;
               }
@@ -398,13 +423,15 @@ var PdfExtractor = (function () {
   // Usamos isso como delimitador confiável: a descrição vai de após o símbolo
   // até o próximo "Ativação:" — eliminando o problema de boundary por nomes.
   // ------------------------------------------------------------------
-  function buildDescriptions(rawText, skillNames, lang = 'pt') {
+  // opts.iconless: livro em pt sem símbolo depois de "Ativação:" (Guia de Regras de Mistborn)
+  function buildDescriptions(rawText, skillNames, lang = 'pt', opts = {}) {
     const L = LANGS[lang] || LANGS.pt;
+    const stopLang = opts.iconless && lang === 'pt' ? 'ptmb' : lang;
     const results   = {};
     const sortedNames = [...new Set(skillNames)].sort((a, b) => b.length - a.length);
 
     // ── Pass 1: Activation-anchored ────────────────────────────────────────
-    const ACT_RE = new RegExp(L.actRe.source, 'gi');
+    const ACT_RE = opts.iconless ? /ativa[cç][aã]o\s*:[ \t]*[★∞▶▷↻\d]*/gi : new RegExp(L.actRe.source, 'gi');
     const acts   = [];
     let m;
     while ((m = ACT_RE.exec(rawText)) !== null) {
@@ -424,7 +451,18 @@ var PdfExtractor = (function () {
       const PREREQ_RE = new RegExp(L.prereqRe.source, 'gi');
       let lastPrereqIdx = -1, pm;
       while ((pm = PREREQ_RE.exec(lookbackRaw)) !== null) lastPrereqIdx = pm.index;
-      const headingArea   = lastPrereqIdx > 0 ? lookbackRaw.substring(0, lastPrereqIdx) : lookbackRaw;
+      let headingArea     = lastPrereqIdx > 0 ? lookbackRaw.substring(0, lastPrereqIdx) : lookbackRaw;
+      // Guia de Regras de Mistborn: o nome é só a linha logo acima do bloco. Olhar
+      // mais para trás pega nomes citados nos pré-requisitos do talento vizinho
+      // quando o nome do livro difere do nosso ("Vestígios de Metal" → "Investido").
+      if (opts.iconless) {
+        const lines = headingArea.replace(/\s+$/, '').split('\n');
+        const last = lines[lines.length - 1] || '';
+        const prev = lines[lines.length - 2] || '';
+        const wrapped = /-\s*$/.test(prev) || (/\)/.test(last) && !/\(/.test(last)) ||
+          (prev.trim().length > 0 && prev.trim().length < 28 && !/[.!?:;,)]\s*$/.test(prev));
+        headingArea = wrapped ? prev + '\n' + last : last;
+      }
       const normHeading   = norm(headingArea);
 
       // Encontra o último nome de habilidade na área de cabeçalho
@@ -451,12 +489,14 @@ var PdfExtractor = (function () {
       if (!foundName) continue;
 
       // Extrai e limpa a descrição (cortando no próximo nome de habilidade encontrado como cabeçalho)
-      const rawWindowEnd = Math.min(nextBlockStart, descStart + MAX_DESC_LEN);
-      const descRaw = rawText.substring(descStart, clipAtNextSkillName(rawText, descStart, rawWindowEnd, foundName, sortedNames, lang));
+      // O Guia de Mistborn tem talentos longos (Disfarce Kandra, Prodigismo…): janela maior
+      const rawWindowEnd = Math.min(nextBlockStart, descStart + (opts.iconless ? MAX_DESC_LEN * 1.6 : MAX_DESC_LEN));
+      const descRaw = rawText.substring(descStart, clipAtNextSkillName(rawText, descStart, rawWindowEnd, foundName, sortedNames, stopLang));
       // No inglês as paradas por linha precisam das quebras originais, então
       // cortam antes de stripPageArtifacts (que junta espaços e quebras)
-      const pre     = lang === 'en' ? truncateAtStop(descRaw.replace(EN_FOOTER_RE, ' '), 'en') : descRaw;
-      const full    = truncateAtStop(stripPageArtifacts(pre).trim(), lang);
+      // Rodapés "Capítulo 4: Trilhas Heroicas 107" saem antes do corte (senão param o texto na quebra de página)
+      const pre     = stopLang !== 'pt' ? truncateAtStop(stripPtFooters(descRaw.replace(EN_FOOTER_RE, ' ')), stopLang) : descRaw;
+      const full    = truncateAtStop(stripPageArtifacts(pre).trim(), stopLang);
       if (full.length < 15 || looksLikeTableEntry(full)) continue;
 
       const score = descScore(full);
@@ -465,7 +505,13 @@ var PdfExtractor = (function () {
       const cleanFull   = fixHyphens(full);
       const flatFull    = cleanFull.replace(/\n/g, ' ').replace(/\s+/g, ' ');
       const activation  = lang === 'pt' ? extractActivation(rawText.substring(blockStart, descStart)) : null;
-      const description = cleanBody(flatFull.replace(ACT_LINE_RE, '').replace(L.actLine, '').trim());
+      let description = cleanBody(flatFull.replace(ACT_LINE_RE, '').replace(L.actLine, '').trim());
+      // Guia de Regras de Mistborn: depois da última frase pode sobrar o nome do talento
+      // seguinte ou um rótulo do resumo da árvore ("Rede de Rumores", "atirador de elite ★")
+      // (antes: tira número de página e crédito de ilustração no fim — "… Investida. SAMI RYTKÖNEN 254")
+      if (opts.iconless) description = description
+        .replace(/(?:\s+[A-ZÀ-ÝÖ]{2,}(?:\s+[A-ZÀ-ÝÖ]{2,})+)?\s+\d{1,3}$/, '')
+        .replace(/([.!?)\]”])\s+[^.!?]{1,45}$/, '$1');
       const desc        = makeSummary(cleanFull);
 
       const existing = results[foundName];
@@ -484,6 +530,14 @@ var PdfExtractor = (function () {
 
     // Remove campo interno de scoring
     for (const v of Object.values(results)) delete v._score;
+    // Guia de Mistborn: vale também para o que veio do fallback por nome
+    if (opts.iconless) {
+      for (const v of Object.values(results)) {
+        if (v.description) v.description = v.description
+          .replace(/(?:\s+[A-ZÀ-ÝÖ]{2,}(?:\s+[A-ZÀ-ÝÖ]{2,})+)?\s+\d{1,3}$/, '')
+          .replace(/([.!?)\]”])\s+[^.!?]{1,45}$/, '$1');
+      }
+    }
     return results;
   }
 
@@ -579,8 +633,67 @@ var PdfExtractor = (function () {
     return body.substring(0, cut).replace(new RegExp(`\\n\\s*${escRe(name)}\\s*$`, 'i'), '');
   }
 
-  function extractBasics(rawText, lang) {
+  // Guia de Regras de Mistborn (pt-BR): "Alomancia \n de Bronze \n Mental – Interno – Empurrar"
+  // até "Usando Alomancia de Bronze"; sub-poderes "Queimar Bronze \n Ativação: \n Duração: …"
+  const PT_METAL_NAME = { electro: 'Electrum' };
+  function extractMetalBasicsPt(rawText) {
     const out = {};
+    const CATEGORY = `[^\\n]{0,60}(?:\\s[–—]\\s|Divino)[^\\n]*\\n`;
+    const NEXT_HEAD = new RegExp(`\\n\\s*(?:Alomancia|Feruquemia)\\s*\\n?\\s*de\\s+[A-ZÀ-Ý][^\\n]{1,20}\\n${CATEGORY}`);
+    for (const m of CosData.METALS || []) {
+      const metal = escRe(PT_METAL_NAME[m.key] || m.name);
+      for (const [art, word] of [['allo', 'Alomancia'], ['feru', 'Feruquemia']]) {
+        const tree = `${word}\\s*\\n?\\s*de\\s+${metal}`;
+        const head = new RegExp(`(?:^|\\n)\\s*${tree}\\s*\\n${CATEGORY}`).exec(rawText);
+        if (!head) continue;
+        const from = head.index + head[0].length;
+        const win = rawText.substring(from, from + BASIC_MAX);
+        const ends = [new RegExp(`\\n\\s*(?:Usando\\s+${tree}|Talentos\\s+de\\s+${tree})\\b`).exec(win), NEXT_HEAD.exec(win)]
+          .filter(Boolean).map(e => e.index);
+        const section = win.substring(0, ends.length ? Math.min(...ends) : win.length);
+        // A duração pode quebrar em duas linhas ("…graduações \n em Alomancia")
+        const SUB_RE = /(?:^|\n)([^\n]{2,40})\n\s*Ativa[cç][aã]o\s*:[^\n]*\n(?:\s*Dura[cç][aã]o\s*:\s*([^\n]*(?:\n[a-zà-ý][^\n]*)?)\n)?/g;
+        const subs = [];
+        let s;
+        while ((s = SUB_RE.exec(section)) !== null) subs.push({ at: s.index, end: s.index + s[0].length, name: s[1].trim(), dur: s[2] });
+        if (!subs.length) continue;
+        const parts = subs.map((sub, i) => {
+          const body = flatBasic(section.substring(sub.end, i + 1 < subs.length ? subs[i + 1].at : section.length));
+          const dur = sub.dur ? ` (Duração: ${flatBasic(sub.dur)})` : '';
+          return `${sub.name}${dur}. ${body}`;
+        });
+        out[`${art}:${m.key}`] = { description: parts.join('\n\n') };
+      }
+    }
+
+    // Tabela "Exemplos de Poderes Nascentes": "Alomancia de \n Estanho  Um dos seus sentidos…"
+    const tableAt = rawText.search(/Exemplos de Poderes Nascentes\s*\n\s*Arte Met/);
+    if (tableAt !== -1) {
+      const table = rawText.substring(tableAt, tableAt + 6000);
+      const rows = [];
+      for (const m of CosData.METALS || []) {
+        const metal = escRe(PT_METAL_NAME[m.key] || m.name);
+        for (const [art, word] of [['allo', 'Alomancia'], ['feru', 'Feruquemia']]) {
+          // Nome quebrado em duas linhas: a 1ª linha do exemplo pode vir entre "de" e o metal,
+          // na mesma linha do "de" ou na seguinte ("Feruquemia de Você de repente se sente bem \n Curvaliga \n alimentado.")
+          const r = new RegExp(`\\n\\s*${word}\\s+de(?:[ \\t]*\\n?([^\\n]*)\\n)?\\s*${metal}(?=[\\s])\\s*`).exec(table);
+          if (r) rows.push({ id: `nascente:${art}:${m.key}`, at: r.index, start: r.index + r[0].length, lead: r[1] || '' });
+        }
+      }
+      rows.sort((a, b) => a.at - b.at);
+      const tableEnd = table.search(/\n\s*Poderes Feruqu[eê]micos Nascentes|\n\s*Escalonamento de Poder/);
+      rows.forEach((row, i) => {
+        const end = i + 1 < rows.length ? rows[i + 1].at : (tableEnd > row.start ? tableEnd : row.start + 200);
+        const description = flatBasic((row.lead ? row.lead + '\n' : '') + table.substring(row.start, end));
+        if (description.length > 10) out[row.id] = { description };
+      });
+    }
+    return out;
+  }
+
+  function extractBasics(rawText, lang, book) {
+    const out = {};
+    if (lang === 'pt' && book === 'mistborn') return extractMetalBasicsPt(rawText);
     if (lang === 'pt') {
       for (const [key, p] of Object.entries(CosData.PERICIAS_RADIANTES || {})) {
         const n = escRe(p.name);
@@ -667,6 +780,153 @@ var PdfExtractor = (function () {
   const MANUAL_ALIASES = {
     'Teceluminações Duradouras': 'Teceluminação Duradoura',
     'Transmutar Chama':          'Transmutar Chamas',
+    // Guia de Regras de Mistborn (tradução oficial) × nomes do projeto
+    'Armamento Matabrumas':        'Armamento de Matabrumas',
+    'Adepto do Empurrão de Aço':   'Adepto de Empurrão de Aço',
+    'Adepto do Puxão de Ferro':    'Adepto de Puxões de Ferro',
+    'Armazenamento Rápido':        'Armazenagem Rápida',
+    'Armazenar Sonolento':         'Armazenamento Sonolento',
+    'Bolha Reflexa':               'Bolha Reflexiva',
+    'Buscador de Reservas':        'Buscador de Reserva',
+    'Calejado pela Batalha':       'Veterano de Batalha',
+    'Compartilhar o Destino':      'Compartilhar Destino',
+    'Compositor':                  'Composto',
+    'Coordenação Encoberta':       'Coordenação Discreta',
+    'Dreno Simultâneo':            'Sugar Simultâneo',
+    'Electro Profético':           'Electrum Profético',
+    'Escudo Bolha':                'Escudo de Bolha',
+    'Esfumaceador Eficiente':      'Esfumaçador Eficiente',
+    'Especialista em Detonação':   'Especialista em Detonações',
+    'Especialista em Ferimentos':  'Especialista em Lesões',
+    'Está Aqui em Algum Lugar':    'Tá Aqui em Algum Lugar',
+    'Explosão Assistida':          'Estouro Assistido',
+    'Explosão Controlada':         'Estouro Controlado',
+    'Explosão Inesperada':         'Estouro Inesperado',
+    'Explosão Seletiva':           'Estouro Seletivo',
+    'Ferocidade Imprudente':       'Ferocidade Temerária',
+    'Gota de Prevenção':           'Dose de Prevenção',
+    'Guardador do Conhecimento':   'Guardião do Conhecimento',
+    'Herança Duplonata':           'Herança Duplonato',
+    'Herança Ferrosa':             'Herança Ferumosa',
+    'Hiperdreno':                  'Hipersugador',
+    'Incitar Determinação':        'Tumultuar Determinação',
+    'Injeção de Energia':          'Impulso de Energia',
+    'Introspecção Adepta':         'Introspecção Competente',
+    'Mentecobre Indexada':         'Mente de Cobre Catalogada',
+    'Mentemetal Embutida':         'Mente de Metal Incorporada',
+    'Mentemetais Expandidas':      'Mentes de Metal Expandidas',
+    'Nicroexplosão Proativa':      'Nicrostouro Proativo',
+    'Nuvem de Cobre Expandida':    'Nuvens de Cobre Expandidas',
+    'Oportunidades de Ouro':       'Oportunidades Douradas',
+    'Palma Escaldante':            'Palma Abrasadora',
+    'Postura do Agarrador':        'Postura de Agarrador',
+    'Resistência Feruquímica':     'Resistência Feruquêmica',
+    'Ressonância Ligada':          'Ressonância de Liga',
+    'Ressuscitar':                 'Ressuscitação',
+    'Sal na Ferida':               'Jogar Sal na Ferida',
+    'Sanguessuga Evasivo':         'Sugador Evasivo',
+    'Savantismo Alomântico':       'Prodigismo Alomântico',
+    'Sigam o Plano':               'Siga o Plano',
+    'Tamanho Desmedido':           'Tamanho Descontrolado',
+    'Treino de Privação':          'Treinamento de Privação',
+    // Trilhas heroicas e ancestralidades
+    'Alavancar a Dissidência':     'Explorar a Dissidência',
+    'Erguer a Bandeira':           'Erga o Estandarte',
+    'Rádio Peão':                  'Rede de Rumores',
+    'Garra Verdadeira':            'Determinação Inabalável',
+    'Peguei Direitinho!':          'Pegou em Cheio!',
+    'Tirada Ultrajante':           'Tirada Escandalosa',
+    'Essa Fica por Minha Conta':   'Deixa Comigo',
+    'Rastrear Alomântico':         'Marcar Alomântico',
+    'Tiro Certeiro':               'Tiro de Mestre',
+    'Saque Ágil':                  'Queda Habilidosa',
+    'Disciplina de Fogo':          'Disciplina de Tiro',
+    'Mira Veloz':                  'Mira Rápida',
+    'Tenho Exatamente o que Precisa': 'Tenho a Solução Perfeita',
+    'Execução Impecável':          'Boa Execução',
+    'Escrutínio Aguçado':          'Análise Minuciosa',
+    'Maravilha Moderna':           'Entusiasta Moderno',
+    'Saída de Emergência':         'Saindo do Aperto',
+    'Postura do Brutamontes':      'Postura de Lutador',
+    'Aguentar o Tranco':           'Jogo de Cintura',
+    'Leque de Tiros':              'Disparo em Leque',
+    'Solavanco Aterrador':         'Solavanco Aterrorizante',
+    'Tiro Acrobático':             'Tiro de Efeito',
+    'Formas Desagradáveis':        'Formas Repugnantes',
+    'Esconderijo Interno':         'Esconderijo Secreto',
+    'Usina de Poder':              'Potência',
+    'Extração Rápida':             'Dreno Rápido',
+    'Extração Instintiva':         'Dreno Instintivo',
+    'Largura Mental':              'Capacidade Mental',
+    // Artes Metálicas
+    'Disparo por Puxão':           'Disparo com Puxões de Ferro',
+    'Apoio Alavancado':            'Proteger Ampliado',
+    'Golpe Atraído':               'Golpe Brusco',
+    'Puxar Projéteis':             'Puxão de Projétil',
+    'Leve nos Pés':                'Passos Leves',
+    'Adepto Deslizante':           'Adepto de Depuração',
+    'Escapada Peso-Pena':          'Deslizar Leve',
+    'Golpe Peso-Pesado':           'Golpe Pesado',
+    'Moedas Certeiras':            'Atirador de Elite de Moedas',
+    'Disparo Empurrado':           'Disparo Impulsionado',
+    'Verdadeiro Voo de Aço':       'Voo de Aço Verdadeiro',
+    'Esquiva Apressada':           'Esquiva Antecipada',
+    'Voltar Correndo':             'Faz de Novo',
+    'Arrancada':                   'Estouro de Velocidade',
+    'Verdadeira Corrida de Aço':   'Corrida de Aço Verdadeira',
+    'Reavivar o Foco':             'Inflamar Refoco',
+    'Faro para Fraquezas':         'Sentir a Fraqueza',
+    'Preparação Sensata':          'Preparação Prudente',
+    'Sobre o Ver que Não Via':     'Sendo Sobre o Não Vendo',
+    'Sussurravento Reflexo':       'Sussurrador de Vento Reflexivo',
+    'Armazenar a Dor':             'Armazenar Dor',
+    'Verdadeiro Sussurro do Vento': 'Sussurro de Vento Verdadeiro',
+    'Arrastar o Máximo':           'Aguentar Firme',
+    'Golpes Arrastados':           'Golpes de Impulso',
+    'Armas do Braço-de-Peltre':    'Braço de Peltre Treinado',
+    'Arremessador de Peltre':      'Lançador de Peltre',
+    'Arremessar Todo Mundo':       'Jogar para Longe',
+    'Ímpeto Profundo':             'Vivacidade Profunda',
+    'Momento Eureka':              'Momento Eureca',
+    'Raciocínio Rápido':           'Pensamento Rápido',
+    'Ajuda Faiscante':             'Auxílio Faiscado',
+    'Pense de Novo':               'Repensar',
+    'Verdadeira Faísca':           'Faiscar Verdadeiro',
+    'Apatia Esmagadora':           'Apatia Avassaladora',
+    'Abrandar a Fadiga':           'Abrandar Fadiga',
+    'Adepto Almaflama':            'Almaquente Adepto',
+    'Fornalha Viva':               'Forno Vivo',
+    'Toque Calmante':              'Toque Abrandador',
+    'Cobertura Reflexa':           'Cobertura Reflexiva',
+    'Estudante de Véspera':        'Aprendiz Intensivo',
+    'Buscador do Cosmere':         'Buscador da Cosmere',
+    'Busca Constante':             'Buscando Sempre',
+    'Adepto dos Pulsos':           'Adepto de Pulsos',
+    'Desperto e Alerta':           'Acordado e Alerta',
+    'Sentinela Focado':            'Sentinela Focada',
+    'Toque Drenante':              'Agarrão Drenante',
+    'Sifão de Mentemetais':        'Sifonador de Mentes de Metal',
+    'Dreno Reativo':               'Sugar Reativamente',
+    'Toque Explosivo':             'Agarrão Estourante',
+    'Ímpeto Essencial':            'Motivação Central',
+    'De Inimigo a Amigo':          'Adversário Vira Amigo',
+    'Verdadeira Conexão':          'Conexão Verdadeira',
+    'Bolha Expressa':              'Bolha Acelerada',
+    'Oxigenação Reforçada':        'Oxigenação Melhorada',
+    'Surto de Recuperação':        'Estouro de Recuperação',
+    'Acobertamento Acelerado':     'Cobertura Rápida',
+    'Ruína dos Envenenadores':     'Antídoto do Envenenador',
+    'Nutrição Constante':          'Nutrição Estável',
+    'Liga do Eu':                  'Liga de Si Mesmo',
+    'Hemogênese Acelerada':        'Criassangue Acelerado',
+    'Hemogênese Reflexa':          'Criassangue Reflexivo',
+    'Hemogênese Subconsciente':    'Criassangue Subconsciente',
+    'Sombras Persistentes':        'Sombras Duradouras',
+    'Complacência Sem Fim':        'Afabilidade Infinita',
+    'Seguir o Fluxo':              'Levar na Boa',
+    'Esvazie a Mente':             'Limpe Sua Mente',
+    'Aja Conforme a Idade':        'Idade Adequada',
+    'Condição Máxima':             'Auge Físico',
   };
 
   // ------------------------------------------------------------------
@@ -852,15 +1112,25 @@ var PdfExtractor = (function () {
     if (onProgress) onProgress('Carregando PDF.js…');
     await loadPdfJs();
 
-    const text  = await extractFullText(file, onProgress);
+    // Marca d'água da loja (CPF e "Licenciado para …") sai antes de tudo: além de
+    // atrapalhar a leitura, é dado pessoal e não pode parar nas fichas
+    const text  = (await extractFullText(file, onProgress))
+      .replace(/CPF\s*\d{3}\.\d{3}\.\d{3}-\d{2}[ \t]*/g, '')
+      .replace(/Licenciado para[^\n]*/g, '');
     const lang  = detectLang(text);
     const book  = detectBook(text);
     const label = `${BOOK_LABEL[book]} (${LANG_LABEL[lang]})`;
+    // Marcador de lista do Guia de Regras de Mistborn vem como a letra "u" (fonte de símbolos)
+    const body  = book === 'mistborn' && lang === 'pt' ? text.replace(/(^|\n)u\s+(?=[A-ZÀ-Ý“"])/g, '$1• ') : text;
 
     if (onProgress) onProgress(`${label} detectado — buscando descrições…`);
-    const names        = getAllSkillNames(lang);
-    const descriptions = buildDescriptions(text, names, lang);
-    const basics       = extractBasics(text, lang);
+    // O Guia de Regras de Mistborn em pt-BR desenha os ícones de ativação (não vêm no texto)
+    const iconless     = book === 'mistborn' && lang === 'pt';
+    // Nesse livro "Alomancia de X" é título de seção, não talento: as regras do poder
+    // vêm das habilidades básicas (extractBasics), então os nós raiz ficam fora
+    const names        = getAllSkillNames(lang).filter(n => !iconless || !/^(?:Alomancia|Feruqu[ie]mia) de /.test(n));
+    const descriptions = buildDescriptions(body, names, lang, { iconless });
+    const basics       = extractBasics(body, lang, book);
 
     const store = readStore();
     store[`${book}-${lang}`] = makeEntry(book, lang, descriptions, { basics });

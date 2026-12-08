@@ -343,6 +343,30 @@ const CosData = (() => {
     }
   }
 
+  // ---- HEMALURGIA (estacas prontas, como recompensa) ----
+  // tier: patamar mínimo da recompensa (+1 por estaca do mesmo metal que já tiver)
+  // attr: atributo que sobe 1 · art/category: a estaca concede um poder dessa arte e categoria (escolhido entre 4)
+  const HEMALURGY_SPIKES = {
+    cobre:     { tier: 2, attr: 'intelecto' },
+    ferro:     { tier: 2, attr: 'forca' },
+    estanho:   { tier: 2, attr: 'consciencia' },
+    zinco:     { tier: 2, attr: 'vontade' },
+    bendaliga: { tier: 3, art: 'feru', category: 'Espiritual' },
+    latao:     { tier: 3, art: 'feru', category: 'Cognitivo' },
+    bronze:    { tier: 3, art: 'allo', category: 'Mental' },
+    cadmio:    { tier: 3, art: 'allo', category: 'Temporal' },
+    electro:   { tier: 3, art: 'allo', category: 'Aprimoramento' },
+    ouro:      { tier: 3, art: 'feru', category: 'Híbrido' },
+    peltre:    { tier: 3, art: 'feru', category: 'Físico' },
+    aco:       { tier: 3, art: 'allo', category: 'Físico' },
+  };
+  // Poderes que uma estaca pode conceder
+  function spikePowerOptions(metalKey) {
+    const sp = HEMALURGY_SPIKES[metalKey];
+    if (!sp || !sp.art) return [];
+    return METALS.filter(m => m[sp.art] && m[sp.art].category === sp.category).map(m => m.key);
+  }
+
   function getMetal(key)           { return METALS.find(m => m.key === key) || null; }
   function artTreeName(art, key)   { const m = getMetal(key); return m ? m[art].tree : null; }
   function getMetalOfTree(cls)     { return METALS.find(m => m.allo.tree === cls || m.feru.tree === cls) || null; }
@@ -556,6 +580,7 @@ const CosData = (() => {
     get METALS()                { return METALS; },
     get MISTBORN_ANCESTRY_CLASSES() { return MISTBORN_ANCESTRY_CLASSES; },
     ERA_LABEL, eraAllows, specialtyBook,
+    HEMALURGY_SPIKES, spikePowerOptions,
     loadMistbornSkills, getMetal, artTreeName, getMetalOfTree, getArtOfTree, isMetalbornPathClass,
     isMetalSkill, getMetalSkillsByClass, getRootMetalSkill, findMetalSkillByName, buildMetalGraph,
     describeStat,
