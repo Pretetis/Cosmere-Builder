@@ -13,3 +13,6 @@ graphify-out/
 .claude/
 confidential/
 temp/
+# Playwright
+test-results/
+playwright-report/

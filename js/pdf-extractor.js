@@ -118,7 +118,7 @@ var PdfExtractor = (function () {
     if (tot < 20 || min / tot < 0.1) {
       return joinByYThenX(items);
     }
-    return joinByYThenX(cols[0]) + '\n' + joinByYThenX(cols[1]);
+    return joinByYThenX(cols[0]) + '\n' + COL_MARK + joinByYThenX(cols[1]);
   }
 
   function joinByYThenX(items) {
@@ -142,6 +142,11 @@ var PdfExtractor = (function () {
   // ------------------------------------------------------------------
   // Extrai todo o texto do PDF, página por página
   // ------------------------------------------------------------------
+  // Fim de coluna (\u000e) e de página (\f): só o Guia de Mistborn em pt usa (dropSummaryColumns);
+  // os outros livros recebem o texto sem as marcas (stripMarks)
+  const COL_MARK = '\u000e', PAGE_MARK = '\f';
+  const stripMarks = t => t.replace(/[\u000e\f]/g, '');
+
   async function extractFullText(file, onProgress) {
     const buffer = await file.arrayBuffer();
     const pdf    = await pdfjsLib.getDocument({ data: buffer }).promise;
@@ -153,9 +158,16 @@ var PdfExtractor = (function () {
       const page     = await pdf.getPage(p);
       const viewport = page.getViewport({ scale: 1 });
       const content  = await page.getTextContent();
-      text += pageItemsToText(content.items, viewport.width) + '\n';
+      text += pageItemsToText(content.items, viewport.width) + '\n' + PAGE_MARK;
     }
     return text;
+  }
+
+  // Guia de Mistborn em pt: a página-resumo da árvore ("alomancia / de estanho" + cards)
+  // ocupa uma coluna inteira e às vezes cai no meio do texto de um talento. Sai até o
+  // fim da coluna, ou até o crédito da ilustração que fecha o quadro, o que vier antes.
+  function dropSummaryColumns(text) {
+    return text.replace(/\n[ \t]*(?:a ?lomancia|f ?eruquemia)(?:[ \t]*\n[ \t]*de[ \t]+|[ \t]+de[ \t]*\n[ \t]*)[a-zà-ý][^\n]{0,20}\n[^\u000e\f]*?(?=[\u000e\f]|\n[ \t]*[A-ZÀ-Ý]{2,}(?:[ &.'’-]+[A-ZÀ-Ý]+)*[ &.'’-]+[A-ZÀ-Ý]{2,}[ \t]*\n)/g, '\n');
   }
 
   // ------------------------------------------------------------------
@@ -221,14 +233,57 @@ var PdfExtractor = (function () {
     /\n[^\n]{0,24}\n?[^\n]{0,24}\n\s*(?:F[ií]sico|Mental|Aprimoramento|Temporal|[A-ZÀ-Ýa-zà-ý ]{3,20}\s+[–—]\s+Metal)\s*[–—]/,
     /\n\s*(?:Ancestralidade|Criando um|Criando uma|Escolhendo )\b/,
     /\n\s*(?:Agentes|Emiss[aá]rios|Ca[cç]adores|L[ií]deres|Eruditos|Guerreiros) de Scadrial/,
-    /\n\s*[A-ZÀ-Ý]{2,}(?:[ &.'’-]+[A-ZÀ-Ý]{2,})+\s*(?:\n|$)/,
+    /\n\s*[A-ZÀ-Ý]{2,}(?:[ &.'’-]+[A-ZÀ-Ý]+)*[ &.'’-]+[A-ZÀ-Ý]{2,}\s*(?:\n|$)/,
     // Abertura da próxima Arte: "Feruquemia de Latão \n Calor – Metal Cognitivo"
     /\n\s*(?:Alomancia|Feruquemia)\s+de\s+[A-ZÀ-Ý][^\n]{0,20}\n?[^\n]{0,30}\s[–—]\s+Metal\b/,
     // Abertura da próxima trilha: epígrafe com travessão e "Erudito Trilha Heroica"
     /\n\s*—\s?[A-ZÀ-Ý][^\n]*/,
     /\n\s*[A-ZÀ-Ý][a-zà-ý]+\s*\n?\s*Trilha Heroica\b/,
+    /\n[^\n]{0,30}\n\s*Trilha\s+(?:Heroica|de\s+Nascidos?\s+d[oa]\s+Metal)\b/,
     /\n\s*Especializa[cç][oõ]es de\b/,
+    // Página-resumo da árvore no meio do texto: título em minúsculas ("alomancia / de peltre")
+    /\n\s*(?:a ?lomancia|f ?eruquemia)(?:[ \t]*\n[ \t]*de[ \t]+|[ \t]+de[ \t]*\n[ \t]*)[a-zà-ý]/,
+    // Cabeçalho do próximo talento, mesmo com nome que o site não conhece ("Pegou em Cheio!")
+    /\n[^\n]{2,60}\n\s*Pr[ée]-requisitos\s*:/,
+    // Título de seção curto depois de um ponto final ("… de Alomancia ).\nHemalurgia\nA prática…")
+    /(?<=[.!?)])\s*\n[ \t]*[A-ZÀ-Ý][a-zà-ýA-ZÀ-Ý]*(?:[ \t]+[a-zà-ýA-ZÀ-Ý]+){0,3}[ \t]*\n[ \t]*[A-ZÀ-Ý]/,
   ];
+
+  // Guia de Mistborn em pt: crédito de ilustração ("ANDREW CHOU") no meio de um parágrafo
+  // (a linha seguinte continua em minúscula) e legendas em versalete quebradas
+  // ("w ay N e usa uma bo L ha") saem antes das paradas — senão cortam ou sujam o texto.
+  function captionSignals(line) {
+    // Siglas do jogo ("o MJ pode", "a CD do teste", "um PNJ que") não contam
+    return (line.match(/[a-zà-ý]\s(?!(?:MJ|CD|PNJ|PJ|PV|XP|NPC)\s)[A-ZÀ-Ý]{1,3}\s+[a-zà-ý]/g) || []).length +
+           (line.match(/(?:^|\s)[a-zà-ý]{1,2}[A-Z]{1,2}(?=\s)/g) || []).length +
+           // Letra solta que não é palavra em português ("u m sacerdote", "s obre", "g uerreira")
+           (line.match(/(?:^|\s)[b-df-hj-np-tv-zu]\s[a-zà-ý]/g) || []).length;
+  }
+  const CREDIT_LINE_RE = /^[ \t]*[A-ZÀ-Ý]{2,}(?:[ &.'’-]+[A-ZÀ-Ý]+)*[ &.'’-]+[A-ZÀ-Ý]{2,}[ \t]*$/;
+  function scrubPtmb(text) {
+    // Legenda: 2+ sinais na linha, ou 1 sinal com vizinha (legenda ou crédito) ao lado
+    const lines = text.split('\n');
+    const sig = lines.map(captionSignals);
+    const credit = lines.map(l => CREDIT_LINE_RE.test(l));
+    const near = (i, d) => { for (let j = i + d; j >= 0 && j < lines.length; j += d) if (lines[j].trim()) return j; return -1; };
+    const cap = sig.map(s => s >= 2);
+    for (let pass = 0; pass < 2; pass++) {
+      lines.forEach((l, i) => {
+        if (cap[i] || sig[i] < 1) return;
+        const p = near(i, -1), n = near(i, 1);
+        if ((p >= 0 && (cap[p] || credit[p] || sig[p] >= 1)) || (n >= 0 && (cap[n] || credit[n] || sig[n] >= 1))) cap[i] = true;
+      });
+    }
+    // Linha curta sem sinal no meio de uma legenda ("prega para uma") também é legenda
+    lines.forEach((l, i) => {
+      if (cap[i] || !l.trim() || l.trim().length > 30) return;
+      const p = near(i, -1), n = near(i, 1);
+      if (p >= 0 && n >= 0 && cap[p] && cap[n]) cap[i] = true;
+    });
+    // Créditos de ilustração ("JENNY TAN") caem em qualquer ponto — até no meio de uma
+    // frase — e nunca fazem parte do texto
+    return lines.filter((l, i) => !cap[i] && !credit[i]).join('\n');
+  }
 
   // Trunca `text` na primeira ocorrência de qualquer padrão de parada
   function truncateAtStop(text, lang = 'pt') {
@@ -439,7 +494,15 @@ var PdfExtractor = (function () {
     }
 
     for (let i = 0; i < acts.length; i++) {
-      const { blockStart, descStart } = acts[i];
+      let { blockStart, descStart } = acts[i];
+      // Guia de Mistborn: às vezes a página-resumo da árvore ("feruquemia / de bronze" +
+      // cards) cai entre "Ativação:" e o texto; ela termina no crédito da ilustração
+      if (opts.iconless && /^\s*(?:a ?lomancia|f ?eruquemia)(?:[ \t]*\n[ \t]*de[ \t]+|[ \t]+de[ \t]*\n)/.test(rawText.substring(descStart, descStart + 40))) {
+        const credit = /\n[ \t]*[A-ZÀ-Ý]{2,}(?:[ &.'’-]+[A-ZÀ-Ý]{2,})+[ \t]*\n/g;
+        credit.lastIndex = descStart;
+        const cm = credit.exec(rawText);
+        if (cm && cm.index - descStart < 1500) descStart = cm.index + cm[0].length;
+      }
       const nextBlockStart = i + 1 < acts.length ? acts[i + 1].blockStart : rawText.length;
 
       // Olha para trás até 600 chars para encontrar o cabeçalho da habilidade.
@@ -491,7 +554,8 @@ var PdfExtractor = (function () {
       // Extrai e limpa a descrição (cortando no próximo nome de habilidade encontrado como cabeçalho)
       // O Guia de Mistborn tem talentos longos (Disfarce Kandra, Prodigismo…): janela maior
       const rawWindowEnd = Math.min(nextBlockStart, descStart + (opts.iconless ? MAX_DESC_LEN * 1.6 : MAX_DESC_LEN));
-      const descRaw = rawText.substring(descStart, clipAtNextSkillName(rawText, descStart, rawWindowEnd, foundName, sortedNames, stopLang));
+      let descRaw = rawText.substring(descStart, clipAtNextSkillName(rawText, descStart, rawWindowEnd, foundName, sortedNames, stopLang));
+      if (stopLang === 'ptmb') descRaw = scrubPtmb(descRaw);
       // No inglês as paradas por linha precisam das quebras originais, então
       // cortam antes de stripPageArtifacts (que junta espaços e quebras)
       // Rodapés "Capítulo 4: Trilhas Heroicas 107" saem antes do corte (senão param o texto na quebra de página)
@@ -514,35 +578,55 @@ var PdfExtractor = (function () {
         .replace(/([.!?)\]”])\s+[^.!?]{1,45}$/, '$1');
       const desc        = makeSummary(cleanFull);
 
-      const existing = results[foundName];
-      if (!existing || score > (existing._score || 0) ||
-          (score === (existing._score || 0) && description.length > (existing.description || '').length)) {
-        results[foundName] = { description, desc, activation, _score: score };
+      const keep = key => {
+        const existing = results[key];
+        if (!existing || score > (existing._score || 0) ||
+            (score === (existing._score || 0) && description.length > (existing.description || '').length)) {
+          results[key] = { description, desc, activation, _score: score };
+        }
+      };
+      keep(foundName);
+      // Guia de Mistborn: dois talentos com o mesmo nome ("Golpe Devastador" do Soldado e
+      // do Brigão) só se distinguem pelo talento exigido — guarda também "nome|talento"
+      if (opts.iconless && lastPrereqIdx >= 0) {
+        const req = lookbackRaw.substring(lastPrereqIdx).replace(/\s+/g, ' ')
+          .match(/talento\s+(.+?)\s*(?:;|\bou\b|Ativa[cç][aã]o|$)/i);
+        if (req) keep(`${foundName}|${norm(req[1])}`);
       }
     }
 
     // ── Pass 2: Fallback por nome para habilidades sem "Ativação:" ─────────
     const missing = sortedNames.filter(n => !results[n]);
     if (missing.length > 0) {
-      const fb = _buildDescriptionsByName(rawText, missing);
+      const fb = _buildDescriptionsByName(rawText, missing, stopLang === 'ptmb' ? 'ptmb' : 'pt');
       for (const [name, val] of Object.entries(fb)) results[name] = val;
     }
 
+    // "nome|talento" só fica quando o nome se repete no livro com outro texto
+    for (const k of Object.keys(results)) {
+      if (!k.includes('|')) continue;
+      const base = results[k.split('|')[0]];
+      if (base && base.description === results[k].description) delete results[k];
+    }
     // Remove campo interno de scoring
     for (const v of Object.values(results)) delete v._score;
     // Guia de Mistborn: vale também para o que veio do fallback por nome
     if (opts.iconless) {
       for (const v of Object.values(results)) {
         if (v.description) v.description = v.description
+          // Crédito de ilustração no meio da linha ("mas, com RODRIGO CLARK prática")
+          .replace(/ [A-ZÀ-Ý]{3,}(?: (?:E|&|[A-ZÀ-Ý]{2,}))+(?= [a-zà-ý])/g, '')
           .replace(/(?:\s+[A-ZÀ-ÝÖ]{2,}(?:\s+[A-ZÀ-ÝÖ]{2,})+)?\s+\d{1,3}$/, '')
-          .replace(/([.!?)\]”])\s+[^.!?]{1,45}$/, '$1');
+          .replace(/([.!?)\]”])\s+[^.!?]{1,45}$/, '$1')
+          // A continuação ficou em outra coluna/página sem marca confiável: avisa que segue no livro
+          .replace(/([^.!?)\]”:…])$/, '$1…');
       }
     }
     return results;
   }
 
   // Abordagem legada por nome — usada como fallback para skills sem "Ativação:"
-  function _buildDescriptionsByName(rawText, skillNames) {
+  function _buildDescriptionsByName(rawText, skillNames, stopLang = 'pt') {
     const { normText, rawPos } = buildTextIndex(rawText);
     const results = {};
     const sorted    = [...new Set(skillNames)].sort((a, b) => b.length - a.length);
@@ -571,7 +655,9 @@ var PdfExtractor = (function () {
         const rawStart   = nameEnd < rawPos.length ? rawPos[nameEnd] : rawText.length;
         const rawNextHit = nextNorm < rawPos.length ? rawPos[nextNorm] : rawText.length;
         const rawEnd     = Math.min(rawNextHit, rawStart + MAX_DESC_LEN);
-        const full       = truncateAtStop(rawText.substring(rawStart, rawEnd).trim());
+        let seg = rawText.substring(rawStart, rawEnd);
+        if (stopLang === 'ptmb') seg = scrubPtmb(seg);
+        const full       = truncateAtStop(seg.trim(), stopLang);
         if (full.length < 20 || looksLikeTableEntry(full)) continue;
         const score = descScore(full);
         if (score < 0) continue;
@@ -877,6 +963,11 @@ var PdfExtractor = (function () {
     'Reavivar o Foco':             'Inflamar Refoco',
     'Faro para Fraquezas':         'Sentir a Fraqueza',
     'Preparação Sensata':          'Preparação Prudente',
+    'Pancada':                     'Golpe Devastador',
+    'Regenerar':                   'Restaurar',
+    'Vigor Koloss':                'Estamina Koloss',
+    'Presença Devota':             'Presença Devotada',
+    'Metais Residuais':            'Vestígios de Metal',
     'Sobre o Ver que Não Via':     'Sendo Sobre o Não Vendo',
     'Sussurravento Reflexo':       'Sussurrador de Vento Reflexivo',
     'Armazenar a Dor':             'Armazenar Dor',
@@ -945,18 +1036,22 @@ var PdfExtractor = (function () {
   }
 
   // pt: nomes traduzidos; en: nomes originais do Mistborn Handbook (s.en / s.aliasEn)
-  function getAllSkillNames(lang = 'pt') {
+  // Nomes oficiais do Mistborn que são palavras comuns no livro do Stormlight ("Restaurar"
+  // é uma ação de lá): no Stormlight cortariam o texto no meio
+  const MISTBORN_ONLY_ALIASES = new Set(['Restaurar']);
+  function getAllSkillNames(lang = 'pt', book = null) {
     const names = new Set();
-    const add = name => {
+    const add = (name, s) => {
       if (!name) return;
       names.add(name);
       const c = canonicalName(name);
       if (c && c !== name) names.add(c);
-      if (MANUAL_ALIASES[name]) names.add(MANUAL_ALIASES[name]);
+      const alias = MANUAL_ALIASES[name];
+      if (alias && (book === 'mistborn' || !MISTBORN_ONLY_ALIASES.has(alias))) names.add(alias);
     };
     for (const s of allPools()) {
-      if (lang === 'en') { add(s.en); add(s.aliasEn); }
-      else add(s.name);
+      if (lang === 'en') { add(s.en, s); add(s.aliasEn, s); }
+      else add(s.name, s);
     }
     return [...names];
   }
@@ -976,9 +1071,23 @@ var PdfExtractor = (function () {
       .trim();
   }
 
-  function applyToSkills(descriptions, lang = 'pt', keepOriginal = false) {
+  function qualifiedEntry(descriptions, skill) {
+    const bookName = MANUAL_ALIASES[skill.name] || skill.name;
+    for (const dep of skill.deps || []) {
+      const e = descriptions[`${bookName}|${norm(MANUAL_ALIASES[dep] || dep)}`];
+      if (e) return e;
+    }
+    return null;
+  }
+
+  // book: de qual livro é o texto. Um talento só recebe texto do próprio livro
+  // (ou de qualquer um, se a especialização existe nos dois): nomes iguais em
+  // livros diferentes podem ser talentos diferentes ("Golpe Devastador").
+  function applyToSkills(descriptions, lang = 'pt', keepOriginal = false, book = null) {
     let applied = 0;
     for (const skill of allPools()) {
+      const skillBook = skill.book || 'stormlight';
+      if (book && skillBook !== 'both' && skillBook !== book) continue;
       // Fallback de alias em ordem: (1) nome literal, (2) sem sufixo entre
       // parênteses ("Primeiro Ideal (Talento Chave...)" → "Primeiro Ideal"),
       // (3) alias manual para divergências singular/plural com o livro.
@@ -986,9 +1095,13 @@ var PdfExtractor = (function () {
       const entry = lang === 'en'
         ? (skill.aliasEn && descriptions[skill.aliasEn])
           || (skill.en && (descriptions[skill.en] || descriptions[canonicalName(skill.en)]))
-        : descriptions[skill.name]
-          || descriptions[canonicalName(skill.name)]
-          || (MANUAL_ALIASES[skill.name] && descriptions[MANUAL_ALIASES[skill.name]]);
+        // Primeiro "nome|talento exigido" (nomes repetidos no livro), depois o alias
+        // (nome oficial: o nome do site pode aparecer por acaso dentro de outro texto,
+        // "Presença Devota" × "Presença Devotada") e por fim o nome do site
+        : qualifiedEntry(descriptions, skill)
+          || (MANUAL_ALIASES[skill.name] && descriptions[MANUAL_ALIASES[skill.name]])
+          || descriptions[skill.name]
+          || descriptions[canonicalName(skill.name)];
       if (!entry) continue;
       // Tradução automática por cima do original: guarda o inglês para consulta
       if (keepOriginal && skill.description) skill.descriptionOriginal = skill.description;
@@ -1058,7 +1171,7 @@ var PdfExtractor = (function () {
   }
 
   function makeEntry(book, lang, descriptions, extra = {}) {
-    return { book, lang, ...extra, count: Object.keys(descriptions).length, loadedAt: new Date().toISOString(), descriptions };
+    return { book, lang, ...extra, count: Object.keys(descriptions).filter(k => !k.includes("|")).length, loadedAt: new Date().toISOString(), descriptions };
   }
 
   function entryLabel(e) {
@@ -1077,7 +1190,7 @@ var PdfExtractor = (function () {
     let applied = 0;
     BASICS = {};
     for (const e of entries) {
-      applied += applyToSkills(e.descriptions, e.lang, !!e.auto);
+      applied += applyToSkills(e.descriptions, e.lang, !!e.auto, e.book);
       for (const [id, b] of Object.entries(e.basics || {})) {
         BASICS[id] = { ...b, original: e.auto && BASICS[id] ? BASICS[id].description : undefined };
       }
@@ -1114,22 +1227,25 @@ var PdfExtractor = (function () {
 
     // Marca d'água da loja (CPF e "Licenciado para …") sai antes de tudo: além de
     // atrapalhar a leitura, é dado pessoal e não pode parar nas fichas
-    const text  = (await extractFullText(file, onProgress))
+    const marked = (await extractFullText(file, onProgress))
       .replace(/CPF\s*\d{3}\.\d{3}\.\d{3}-\d{2}[ \t]*/g, '')
       .replace(/Licenciado para[^\n]*/g, '');
+    const text  = stripMarks(marked);
     const lang  = detectLang(text);
     const book  = detectBook(text);
     const label = `${BOOK_LABEL[book]} (${LANG_LABEL[lang]})`;
+    // O Guia de Regras de Mistborn em pt-BR desenha os ícones de ativação (não vêm no texto)
+    const iconless = book === 'mistborn' && lang === 'pt';
     // Marcador de lista do Guia de Regras de Mistborn vem como a letra "u" (fonte de símbolos)
-    const body  = book === 'mistborn' && lang === 'pt' ? text.replace(/(^|\n)u\s+(?=[A-ZÀ-Ý“"])/g, '$1• ') : text;
+    const bullets  = t => t.replace(/(^|\n)u\s+(?=[A-ZÀ-Ý“"])/g, '$1• ');
+    const body     = iconless ? bullets(text) : text;
 
     if (onProgress) onProgress(`${label} detectado — buscando descrições…`);
-    // O Guia de Regras de Mistborn em pt-BR desenha os ícones de ativação (não vêm no texto)
-    const iconless     = book === 'mistborn' && lang === 'pt';
     // Nesse livro "Alomancia de X" é título de seção, não talento: as regras do poder
     // vêm das habilidades básicas (extractBasics), então os nós raiz ficam fora
-    const names        = getAllSkillNames(lang).filter(n => !iconless || !/^(?:Alomancia|Feruqu[ie]mia) de /.test(n));
-    const descriptions = buildDescriptions(body, names, lang, { iconless });
+    const names        = getAllSkillNames(lang, book).filter(n => !iconless || !/^(?:Alomancia|Feruqu[ie]mia) de /.test(n));
+    const descText     = iconless ? stripMarks(dropSummaryColumns(bullets(marked))) : body;
+    const descriptions = buildDescriptions(descText, names, lang, { iconless });
     const basics       = extractBasics(body, lang, book);
 
     const store = readStore();
@@ -1137,7 +1253,7 @@ var PdfExtractor = (function () {
     writeStore(store);
     applyAll();
 
-    return { found: Object.keys(descriptions).length, total: names.length, lang, book, label };
+    return { found: Object.keys(descriptions).filter(k => !k.includes("|")).length, total: names.length, lang, book, label };
   }
 
   /** Livros carregados: [{ id, label, count, loadedAt }] */
