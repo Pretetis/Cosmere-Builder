@@ -376,6 +376,7 @@ const SkillRenderer = (() => {
     const w = rect.width || container.clientWidth;
     const h = rect.height || (container.clientHeight - 42);
     renderer.setSize(w, h);
+    _labelBoost = labelBoostFor(w);
 
     // Camera - perspective with slight tilt for 2.5D feel
     camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 200);
@@ -431,7 +432,7 @@ const SkillRenderer = (() => {
     container.addEventListener('wheel', e => {
       if (e.target.tagName !== 'CANVAS') return;
       e.preventDefault();
-      const zoomMax = _viewMode !== 'single' ? 95 : 55;
+      const zoomMax = Math.max(_viewMode !== 'single' ? 95 : 55, _fitZ * 1.15);
       const zoomMin = _viewMode !== 'single' ? 10 : 5;
       camera.position.z = Math.max(zoomMin, Math.min(zoomMax, camera.position.z + e.deltaY * 0.03));
     }, { passive: false });
@@ -504,7 +505,7 @@ const SkillRenderer = (() => {
         const delta = _touch.lastDist - dist;
         _touch.lastDist = dist;
         const z1 = camera.position.z;
-        const zoomMax = _viewMode !== 'single' ? 95 : 55;
+        const zoomMax = Math.max(_viewMode !== 'single' ? 95 : 55, _fitZ * 1.15);
         const zoomMin = _viewMode !== 'single' ? 10 : 5;
         const z2 = Math.max(zoomMin, Math.min(zoomMax, z1 + delta * 0.12));
         // Zoom em direção ao ponto médio da pinça
@@ -557,6 +558,38 @@ const SkillRenderer = (() => {
     animate();
   }
 
+  // ---- RÓTULOS EM TELA ESTREITA ----
+  // Os rótulos têm tamanho fixo no mundo; no celular a câmera fica mais longe para a
+  // árvore caber na largura e eles viravam poucos pixels. Em telas estreitas eles
+  // crescem (em volta da âncora, para pares empilhados não se sobreporem).
+  let _labelBoost = 1;
+  let _fitZ = 0;   // distância do último enquadramento automático (o zoom manual pode recuar até ela)
+  function labelBoostFor(w) { return w < 480 ? 1.7 : w < 800 ? 1.3 : 1; }
+  function asLabel(sprite, anchor) {
+    sprite.userData.label = {
+      sx: sprite.scale.x, sy: sprite.scale.y,
+      px: sprite.position.x, py: sprite.position.y,
+      ax: anchor ? anchor.x : sprite.position.x, ay: anchor ? anchor.y : sprite.position.y,
+    };
+    applyLabelBoost(sprite);
+    return sprite;
+  }
+  function applyLabelBoost(sprite) {
+    const L = sprite.userData.label, k = _labelBoost;
+    sprite.scale.set(L.sx * k, L.sy * k, 1);
+    sprite.position.x = L.ax + (L.px - L.ax) * k;
+    sprite.position.y = L.ay + (L.py - L.ay) * k;
+  }
+  // Na tela estreita o que está bloqueado (linhas finas e apagadas) some no fundo:
+  // fica um pouco mais aceso. Vale na próxima montagem/atualização da árvore.
+  function lockedLift() { return _labelBoost > 1 ? 2.4 : 1; }
+  function updateLabelBoost(w) {
+    const k = labelBoostFor(w);
+    if (k === _labelBoost) return;
+    _labelBoost = k;
+    if (mainGroup) mainGroup.traverse(o => { if (o.userData && o.userData.label) applyLabelBoost(o); });
+  }
+
   function onResize() {
     const rect = renderer.domElement.parentElement.getBoundingClientRect();
     const tabs = _container.querySelector('.class-tabs');
@@ -567,6 +600,7 @@ const SkillRenderer = (() => {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    updateLabelBoost(w);
   }
 
   function onMouseMove(e) {
@@ -921,6 +955,16 @@ const SkillRenderer = (() => {
     return positions;
   }
 
+  // Centro vertical da árvore (coord. locais) que a câmera deve mirar.
+  // Paisagem: a raiz um pouco abaixo do meio (a árvore cresce para cima).
+  // Retrato (celular): sobra altura, então mira o meio da árvore. A câmera olha
+  // inclinada para cima (rotation.x = tilt), o que joga tudo para baixo da tela por
+  // um ângulo fixo — em unidades do mundo isso cresce com a distância z; compensa.
+  function treeCenterY(minY, maxY, z, tilt) {
+    if (camera.aspect >= 0.8) return minY + (maxY - minY) * 0.25;
+    return (minY + maxY) / 2 - z * Math.tan(tilt) * 0.85;
+  }
+
   function centerCamera(positions) {
     const ids = Object.keys(positions);
     if (ids.length === 0) return;
@@ -934,14 +978,19 @@ const SkillRenderer = (() => {
       if (p.y > maxY) maxY = p.y;
     }
     const cx = (minX + maxX) / 2;
-    // Place root (minY) slightly below screen center so tree grows upward
-    const cy = minY + (maxY - minY) * 0.25;
+    // Em retrato, recua o bastante para a largura da árvore caber
+    const portrait = camera.aspect < 0.8;
+    const halfFov = (camera.fov / 2) * Math.PI / 180;
+    const zForWidth = portrait ? ((maxX - minX) / 2 + 1.5) / (Math.tan(halfFov) * camera.aspect) : 0;
+    const z = Math.min(55, Math.max(CAMERA_DISTANCE, zForWidth));
+    // Place root (minY) slightly below screen center so tree grows upward (ver treeCenterY)
+    const cy = treeCenterY(minY, maxY, z, CAMERA_TILT);
     mainGroup.position.x = -cx;
     mainGroup.position.y = -cy;
 
     // Restore single-view camera state (tilt + y offset)
     mainGroup.rotation.x = -CAMERA_TILT * 0.3;
-    camera.position.set(0, -2, CAMERA_DISTANCE);
+    camera.position.set(0, -2, z);
     camera.rotation.x = CAMERA_TILT;
   }
 
@@ -977,7 +1026,7 @@ const SkillRenderer = (() => {
   // gravação visível e um leve brilho próprio (antes ficavam quase pretas).
   function coinColors(tint, isUnlocked, canUnlock) {
     return {
-      coin:  isUnlocked ? tint : canUnlock ? lerpHex(tint, COIN_LOCKED, 0.3) : lerpHex(tint, COIN_LOCKED, 0.62),
+      coin:  isUnlocked ? tint : canUnlock ? lerpHex(tint, COIN_LOCKED, 0.3) : lerpHex(tint, COIN_LOCKED, lockedLift() > 1 ? 0.45 : 0.62),
       face:  isUnlocked ? lerpHex(tint, 0xffffff, 0.55) : canUnlock ? lerpHex(tint, 0xffffff, 0.35) : lerpHex(tint, 0xc8ccd4, 0.6),
       emissive: isUnlocked ? 0.30 : canUnlock ? 0.14 : 0.07,
       faceOpacity: isUnlocked ? 0.95 : canUnlock ? 0.9 : 0.75,
@@ -1092,7 +1141,7 @@ const SkillRenderer = (() => {
       roughness: 0.15,
       metalness: 0.3,
       transparent: true,
-      opacity: isUnlocked ? 0.95 : canUnlock ? 0.6 : 0.25,
+      opacity: isUnlocked ? 0.95 : canUnlock ? 0.6 : Math.min(0.5, 0.25 * lockedLift()),
       clearcoat: 0.6,
       clearcoatRoughness: 0.2,
     });
@@ -1269,7 +1318,7 @@ const SkillRenderer = (() => {
     const mat = new THREE.LineBasicMaterial({
       color: color,
       transparent: true,
-      opacity: (isActive ? 0.5 : 0.12) * _config.lineOpacity,
+      opacity: (isActive ? 0.5 : 0.12 * lockedLift()) * _config.lineOpacity,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
@@ -1374,6 +1423,7 @@ const SkillRenderer = (() => {
     lineObjects = [];
     _spokes = [];
     _treeAnchors = {};
+    _fitZ = 0;
     _coinScale = 1;
     
     // MANTÉM as partículas de trail para que terminem de desaparecer na scene.
@@ -1785,7 +1835,7 @@ const SkillRenderer = (() => {
       const cls       = obj.cls || currentClass || obj.skill.cls;
       const color     = isActive ? (COLOR_MAP[cls] || COLOR_LOCKED) : COLOR_LOCKED;
       obj.mat.color.setHex(color);
-      obj.mat.opacity = (isActive ? 0.5 : 0.12) * _config.lineOpacity;
+      obj.mat.opacity = (isActive ? 0.5 : 0.12 * lockedLift()) * _config.lineOpacity;
       if (!wasActive && isActive) {
         createSmokeAlongLine(obj.from, obj.to, COLOR_MAP[cls] || COLOR_LOCKED);
       }
@@ -1815,7 +1865,7 @@ const SkillRenderer = (() => {
       // Crystal
       obj.crystalMat.color.setHex(color);
       obj.crystalMat.emissive = new THREE.Color(color).multiplyScalar(isUnlocked ? 0.9 : canUnlock ? 0.25 : 0.08);
-      obj.crystalMat.opacity = isUnlocked ? 0.92 : canUnlock ? 0.5 : 0.25;
+      obj.crystalMat.opacity = isUnlocked ? 0.92 : canUnlock ? 0.5 : Math.min(0.5, 0.25 * lockedLift());
 
       obj.glowMat.color.setHex(color);
       const gs = isUnlocked ? 2.2 : canUnlock ? 1.5 : 1.2;
@@ -2178,10 +2228,20 @@ const SkillRenderer = (() => {
         if (Math.abs(p.x) > maxExtentX) maxExtentX = Math.abs(p.x);
         if (Math.abs(p.y) > maxExtentY) maxExtentY = Math.abs(p.y);
       }
+      // Os rótulos das trilhas ficam além dos nós: conta a largura deles também
+      // (senão, na tela estreita, os das pontas saíam cortados)
+      let labelX = 0, labelY = 0;
+      mainGroup.traverse(o => {
+        if (!o.userData || !o.userData.label) return;
+        labelX = Math.max(labelX, Math.abs(o.position.x) + o.scale.x / 2 + 0.4);
+        labelY = Math.max(labelY, Math.abs(o.position.y) + o.scale.y / 2 + 0.4);
+      });
       const halfFovRad = (camera.fov / 2) * Math.PI / 180;
-      const zForHeight = (maxExtentY + 2.5) / Math.tan(halfFovRad);
-      const zForWidth  = (maxExtentX + 2.5) / (Math.tan(halfFovRad) * camera.aspect);
-      camera.position.z = Math.min(90, Math.max(20, Math.max(zForHeight, zForWidth)));
+      const zForHeight = Math.max(maxExtentY + 2.5, labelY) / Math.tan(halfFovRad);
+      const zForWidth  = Math.max(maxExtentX + 2.5, labelX) / (Math.tan(halfFovRad) * camera.aspect);
+      // Em retrato (celular) a largura pede bem mais distância: o teto acompanha
+      camera.position.z = Math.min(160, Math.max(20, Math.max(zForHeight, zForWidth)));
+      _fitZ = camera.position.z;
     }
   }
 
@@ -2217,6 +2277,7 @@ const SkillRenderer = (() => {
     sprite.position.set(x, y, 0.1); 
     sprite.scale.set(canvasW / canvasH * 0.85, 0.85, 1);
     mainGroup.add(sprite);
+    asLabel(sprite);
   }
 
   function addSubLabels(cls, skills, positions, subs) {
@@ -2299,6 +2360,7 @@ const SkillRenderer = (() => {
     // Width scales with canvas so long names stay legible
     sprite.scale.set(canvasW / canvasH, 1, 1);
     mainGroup.add(sprite);
+    asLabel(sprite);
   }
 
   // ---- TABELA METÁLICA (aba Metalnascida) ----
@@ -2376,7 +2438,7 @@ const SkillRenderer = (() => {
     sprite.scale.set(worldH * w / h, worldH, 1);
     sprite.position.set(x, y, 0.2);
     mainGroup.add(sprite);
-    return sprite;
+    return asLabel(sprite, opts.anchor);
   }
 
   function hexToRgba(hex, a) {
@@ -2562,10 +2624,10 @@ const SkillRenderer = (() => {
       const ld = outer + 1.5;
       const lx = Math.cos(labelAngle) * ld, ly = Math.sin(labelAngle) * ld;
       const mcol = treeColor(t.cls);
-      createTextSprite(t.metal.name, lx, ly + 0.3, { size: 30, bold: true, height: 0.95, color: hexToRgba(mcol, 1) });
+      createTextSprite(t.metal.name, lx, ly + 0.3, { size: 30, bold: true, height: 0.95, color: hexToRgba(mcol, 1), anchor: { x: lx, y: ly } });
       // Na tabela inteira a Arte é a mesma para todos, então só o nome do Brumoso/Ferroso
       createTextSprite(tableMode ? who : `${t.art === 'allo' ? 'Alomancia' : 'Feruquemia'} · ${who}`,
-        lx, ly - 0.45, { size: 20, height: tableMode ? 0.42 : 0.5, color: 'rgba(200,208,220,0.8)' });
+        lx, ly - 0.45, { size: 20, height: tableMode ? 0.42 : 0.5, color: 'rgba(200,208,220,0.8)', anchor: { x: lx, y: ly } });
       labelPoints.push({ x: lx, y: ly });
     }
 
@@ -2763,7 +2825,7 @@ const SkillRenderer = (() => {
     const R = 45; 
 
     let oldCx = 0, oldCy = 0;
-    let newCx = 0, newCy = 0;
+    let newCx = 0, newCy = 0, newBox = null;
 
     allEntries.forEach((entry, idx) => {
       const angle = Math.PI / 2 - (2 * Math.PI * idx / total);
@@ -2815,7 +2877,7 @@ const SkillRenderer = (() => {
         const center_x = (minX + maxX) / 2;
         const center_y = minY + (maxY - minY) * 0.25;
         if (entry.cls === oldClass) { oldCx = center_x; oldCy = center_y; }
-        if (entry.cls === newClass) { newCx = center_x; newCy = center_y; }
+        if (entry.cls === newClass) { newCx = center_x; newCy = center_y; newBox = { minY, maxY }; }
       }
 
       graph.skills.forEach(skill => {
@@ -2870,6 +2932,12 @@ const SkillRenderer = (() => {
     const unlockedNodes = wheelNodes.filter(n => n.mesh.userData.isUnlocked);
     const newTreeNodes = wheelNodes.filter(n => n.treeCls === newClass);
     const targetZoom = calculateFitZoom(newTreeNodes); // Calcula o zoom ideal
+    // Retrato: o centro depende do zoom final (compensa a inclinação da câmera)
+    if (newBox && camera.aspect < 0.8) {
+      const cyFit = treeCenterY(newBox.minY, newBox.maxY, targetZoom, 0.3);
+      if (oldClass === '_all' || oldCy === newCy) oldCy = cyFit;
+      newCy = cyFit;
+    }
 
     const duration = 1100;
     const startTime = performance.now();

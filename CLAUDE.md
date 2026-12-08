@@ -60,6 +60,7 @@ python -m http.server 8081
    - Raycasting para hover e clique nos nós
    - Mapa de cores por classe/ordem (`COLOR_MAP`)
    - Cache de texturas SVG para glifos das ordens
+   - Celular/tela estreita: rótulos crescem (`labelBoostFor`, `asLabel` — pares empilhados crescem a partir da âncora), o que está bloqueado fica mais aceso (`lockedLift`), e em retrato a câmera centraliza a árvore compensando a inclinação (`treeCenterY`, usado no `centerCamera` e na roleta `transitionToClass`). A visão "Todas" enquadra também os rótulos (o teto da distância subiu para 160 e o zoom manual recua até o enquadramento, `_fitZ`). No CSS, `--view-boost` dá brilho/contraste ao canvas em `max-width: 768px` e se soma ao `--hm-filter` da hemalurgia
 
 3. **`App`** (`js/app.js`) — Estado e lógica da aplicação:
    - Estado central: `profile`, `attributes`, `pericias`, `metalPericias`, `unlockedSkills`, `grantedIds`
@@ -200,7 +201,7 @@ npx playwright install chromium     # uma vez
 npm test                            # Playwright (Chromium headless)
 ```
 
-- `tests/smoke.spec.js`: abertura sem erros, seção Objetivos recolhida, estacas (efeitos, lugar na árvore, zoom não muda o tamanho), ficha pdf-lib, Ficha Temática, Tabela Metálica → cravar estaca → marcos, backup de todos e lembrete.
+- `tests/smoke.spec.js`: abertura sem erros, celular (375×812), seção Objetivos recolhida, estacas (efeitos, lugar na árvore, zoom não muda o tamanho), ficha pdf-lib, Ficha Temática, Tabela Metálica → cravar estaca → marcos, backup de todos e lembrete.
 - `tests/helpers.js`: `openApp` (localStorage limpo, espera `SavesManager.isReady()`), `loadCharacter(page, 'brumoso' | 'novo' | 'radiante')` com personagens **sintéticos** (não usar personagens prontos de aventuras publicadas) e `captureDownload`.
 - `tests/server.py`: servidor estático com fila de conexões maior (o `http.server` padrão recusa conexões no Windows quando o site pede muitos SVGs de uma vez). Porta 8099.
 - CI: `.github/workflows/testes.yml` roda `npm test` em todo PR e em push na `main`; o relatório sobe como artefato quando falha.

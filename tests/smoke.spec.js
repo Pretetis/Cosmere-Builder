@@ -138,6 +138,18 @@ test.describe('Cosmere Builder', () => {
     expect(page.__errors).toEqual([]);
   });
 
+  test('celular: contraste reforçado e estacas no lugar', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await openApp(page);
+    await loadCharacter(page, 'brumoso');
+    const filter = await page.locator('#viewport canvas').evaluate(c => getComputedStyle(c).filter);
+    expect(filter).toContain('brightness');
+    await page.waitForFunction(() => SkillRenderer.getSpikes().length === 2);
+    const spikes = await page.evaluate(() => SkillRenderer.getSpikes());
+    expect(spikes.find(s => s.metal === 'ferro').atTree).toBe(true);
+    expect(page.__errors).toEqual([]);
+  });
+
   test('backup de todos os personagens: baixar e restaurar sem duplicar', async ({ page }) => {
     await openApp(page);
     await loadCharacter(page, 'brumoso');
