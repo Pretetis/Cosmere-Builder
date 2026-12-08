@@ -218,6 +218,19 @@ const SkillRenderer = (() => {
     sprite.position.set(cx, cy, -0.4);
     sprite.scale.set(size, size, 1);
     mainGroup.add(sprite);
+    registerTreeAnchor(metal.key, pts);
+  }
+
+  // Onde cravar a estaca de cada metal: no pé da árvore dele (o nó mais perto do centro),
+  // um pouco para dentro, entre a árvore e a raiz. Alomancia tem preferência sobre Feruquemia.
+  let _treeAnchors = {};
+  function registerTreeAnchor(metalKey, pts) {
+    if (_treeAnchors[metalKey]) return;
+    let base = pts[0];
+    for (const p of pts) if (Math.hypot(p.x, p.y) < Math.hypot(base.x, base.y)) base = p;
+    const d = Math.hypot(base.x, base.y) || 1;
+    const ux = base.x / d, uy = base.y / d;
+    _treeAnchors[metalKey] = { x: base.x - ux * 1.1, y: base.y - uy * 1.1, ux, uy };
   }
 
   // Mipmaps + anisotropia: a gravação encolhe sem serrilhar nem "piscar"
@@ -1360,6 +1373,7 @@ const SkillRenderer = (() => {
     nodeObjects = [];
     lineObjects = [];
     _spokes = [];
+    _treeAnchors = {};
     _coinScale = 1;
     
     // MANTÉM as partículas de trail para que terminem de desaparecer na scene.
@@ -1440,6 +1454,7 @@ const SkillRenderer = (() => {
     tilt.rotation.z = ang - Math.PI / 2;
     tilt.rotation.x = -0.42;
     holder.add(tilt);
+    holder.userData = { metal: sp.metal, slotAng: ang, tilt };
     const { body, metal } = buildSpikeMesh(sp.color || '#9aa0a8');
     tilt.add(body);
 
@@ -1478,6 +1493,12 @@ const SkillRenderer = (() => {
     });
   }
 
+  // Só leitura (testes): onde cada estaca está e com que escala
+  function getSpikes() {
+    return _spikeObjs.map(o => ({ metal: o.holder.userData.metal, x: o.holder.position.x, y: o.holder.position.y,
+      scale: o.holder.scale.x, atTree: !!_treeAnchors[o.holder.userData.metal] }));
+  }
+
   function updateSpikes(time) {
     // Tremor da câmera depois do impacto
     if (camera) {
@@ -1490,13 +1511,23 @@ const SkillRenderer = (() => {
         camera.position.x += _shake.x; camera.position.y += _shake.y;
       }
     }
-    // Com a câmera longe (visão "Todas"), as estacas crescem para continuar visíveis
-    const k = camera ? Math.min(2.6, Math.max(1, camera.position.z / 18)) : 1;
+    // Tamanho fixo no mundo (cresce e encolhe com o zoom como o resto da árvore).
+    // Se a árvore do metal estiver na cena, a estaca vai para o pé dela; senão, fica em volta da raiz.
+    const perMetal = {};
     for (const o of _spikeObjs) {
       // clearTree() esvazia o mainGroup a cada reconstrução: devolve a estaca
       if (mainGroup && o.holder.parent !== mainGroup) mainGroup.add(o.holder);
-      o.holder.scale.setScalar(k);
-      o.holder.position.set(o.dir.x * 1.35 * k, o.dir.y * 1.35 * k, 0);
+      const ud = o.holder.userData;
+      const anchor = _treeAnchors[ud.metal];
+      if (anchor) {
+        const n = perMetal[ud.metal] = (perMetal[ud.metal] || 0) + 1;
+        const side = n === 1 ? 0 : (n % 2 ? 1 : -1) * Math.ceil((n - 1) / 2) * 0.9;  // repetidas lado a lado
+        o.holder.position.set(anchor.x - anchor.uy * side, anchor.y + anchor.ux * side, 0);
+        ud.tilt.rotation.z = Math.atan2(-anchor.uy, -anchor.ux) - Math.PI / 2;     // topo inclina para o centro
+      } else {
+        o.holder.position.set(o.dir.x * 1.35, o.dir.y * 1.35, 0);
+        ud.tilt.rotation.z = ud.slotAng - Math.PI / 2;
+      }
       const pulse = 0.5 + 0.5 * Math.sin(time * 1.6 + o.phase);
       if (o.anim) {
         const t = time - o.anim.t0;
@@ -2945,6 +2976,6 @@ const SkillRenderer = (() => {
 
     requestAnimationFrame(animateStep);
   }
-  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes };
+  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes };
 
 })();

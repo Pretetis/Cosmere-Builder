@@ -431,6 +431,88 @@ const PdfExport = (() => {
       return a.localeCompare(b);
     });
 
+    const ink = rgb(0.12, 0.12, 0.12), muted = rgb(0.35, 0.35, 0.35);
+    const sectionHead = (p, yy, txt, clr = goldColor) => {
+      p.drawText(_sanitizePdf(txt), { x: contentX, y: yy, size: 9.5, font: fontBold, color: clr });
+      p.drawLine({ start: { x: contentX, y: yy - 3 }, end: { x: W - margin - 12, y: yy - 3 }, color: clr, thickness: 0.6, opacity: 0.6 });
+      return yy - 14;
+    };
+    // Losango de marco: cheio = marcado
+    const diamond = (p, cx, cy, on, clr = goldColor) => p.drawSvgPath('M 0 -3.6 L 3.6 0 L 0 3.6 L -3.6 0 Z',
+      { x: cx, y: cy, color: on ? clr : undefined, borderColor: clr, borderWidth: 0.7 });
+    // Parágrafo com quebra de página
+    const para = (state0, text, x, size, color, maxW) => {
+      let { page: p, y: yy } = state0;
+      for (const line of _wrapText(_cleanDescription(text), font, size, maxW)) {
+        if (yy < bottomLimit) { p = newPage(); yy = H - margin - 24; }
+        p.drawText(line, { x, y: yy, size, font, color });
+        yy -= size + 1.6;
+      }
+      return { page: p, y: yy };
+    };
+
+    function drawGoalsAndSpikes(p, yy) {
+      const pr = state.profile;
+      const goals = (pr.goals || []).filter(g => g && g.name);
+      const metal = CosData.metalTreeStatus ? CosData.metalTreeStatus(pr, state.unlockedSkills) : [];
+      const marks = pr.metalGoalMarks || {};
+      if (pr.purpose || pr.obstacle || goals.length || metal.length) {
+        if (yy < bottomLimit + 60) { p = newPage(); yy = H - margin - 24; }
+        yy = sectionHead(p, yy, 'OBJETIVOS E MARCOS');
+        for (const [label, txt] of [['Propósito', pr.purpose], ['Obstáculo', pr.obstacle]]) {
+          if (!txt) continue;
+          p.drawText(`${label}:`, { x: contentX + 4, y: yy, size: 8, font: fontBold, color: ink });
+          ({ page: p, y: yy } = para({ page: p, y: yy }, txt, contentX + 60, 8, muted, contentW - 60));
+          yy -= 2;
+        }
+        // Objetivos Metalnascidos: concluir os 3 marcos treina o poder
+        for (const t of metal) {
+          if (yy < bottomLimit + 14) { p = newPage(); yy = H - margin - 24; }
+          const n = t.status === 'trained' ? 3 : t.status === 'nascent' ? Math.min(3, marks[t.tree] || 0) : 0;
+          const hex = parseInt(String(t.metal.color || '#888888').slice(1), 16);
+          const clr = rgb(((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255);
+          for (let i = 0; i < 3; i++) diamond(p, contentX + 8 + i * 10, yy + 3, i < n, clr);
+          const label = t.status === 'trained' ? 'treinado' : t.status === 'nascent' ? 'nascente' : 'aguardando o talento-chave';
+          p.drawText(_sanitizePdf(`${t.art === 'allo' ? 'Treinar' : 'Construir a mente de metal de'} ${t.metal.name}`),
+            { x: contentX + 40, y: yy, size: 8.5, font: fontBold, color: ink });
+          p.drawText(_sanitizePdf(`(${t.tree} · ${label})`), { x: contentX + 210, y: yy, size: 7.5, font, color: muted });
+          yy -= 12;
+        }
+        // Objetivos combinados com o Mestre
+        for (const g of goals) {
+          if (yy < bottomLimit + 14) { p = newPage(); yy = H - margin - 24; }
+          const done = (g.marks || []).filter(m => m && m.done).length;
+          for (let i = 0; i < 3; i++) diamond(p, contentX + 8 + i * 10, yy + 3, g.done || i < done);
+          p.drawText(_sanitizePdf(g.name + (g.done ? '  (concluído)' : '')), { x: contentX + 40, y: yy, size: 8.5, font: fontBold, color: ink });
+          yy -= 10;
+          if (g.reward) { ({ page: p, y: yy } = para({ page: p, y: yy }, `Recompensa: ${g.reward}`, contentX + 40, 7.5, muted, contentW - 40)); }
+          (g.marks || []).forEach((m, i) => {
+            if (m && m.note) ({ page: p, y: yy } = para({ page: p, y: yy }, `Marco ${i + 1}: ${m.note}`, contentX + 40, 7, muted, contentW - 40));
+          });
+          yy -= 4;
+        }
+        yy -= 8;
+      }
+
+      const hemo = state.hemalurgy || { spikes: [] };
+      if (hemo.spikes && hemo.spikes.length) {
+        if (yy < bottomLimit + 50) { p = newPage(); yy = H - margin - 24; }
+        const red = rgb(0.55, 0.1, 0.08);
+        yy = sectionHead(p, yy, 'ESTACAS HEMALÚRGICAS', red);
+        for (const sp of hemo.spikes) {
+          const m = CosData.getMetal(sp.metal);
+          const txt = [m ? m.name : sp.metal, CosData.spikeEffectLabel(sp), sp.place ? `cravada em: ${sp.place}` : ''].filter(Boolean).join('  ·  ');
+          p.drawText(_sanitizePdf(txt), { x: contentX + 4, y: yy, size: 8.5, font: fontBold, color: ink });
+          yy -= 11;
+        }
+        const notes = [`Defesa Espiritual -${hemo.penalty || 0}.`];
+        if (hemo.disoriented) notes.push('Com Defesa Espiritual 9 ou menos, fica Desorientado.');
+        ({ page: p, y: yy } = para({ page: p, y: yy }, notes.join(' '), contentX + 4, 7.5, muted, contentW - 4));
+        yy -= 10;
+      }
+      return { page: p, y: yy };
+    }
+
     let page = newPage();
     let y = H - margin - 24;
 
@@ -441,6 +523,9 @@ const PdfExport = (() => {
     y -= 8;
     page.drawLine({ start: { x: margin+20, y }, end: { x: W-margin-20, y }, color: goldColor, thickness: 0.5, opacity: 0.7 });
     y -= 16;
+
+    // ---- OBJETIVOS E MARCOS · ESTACAS HEMALÚRGICAS ----
+    ({ page, y } = drawGoalsAndSpikes(page, y));
 
     // ---- HABILIDADES BÁSICAS (fluxos e poderes metálicos, fora das árvores) ----
     const basics = _getBasicAbilities();

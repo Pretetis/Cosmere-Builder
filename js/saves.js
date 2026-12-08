@@ -9,6 +9,13 @@ const SavesManager = (() => {
 
   const SAVES_KEY = 'cosmere_rpg_saves_v2';
   const MAX_SAVES = 20;
+  // Backup de todos os personagens num arquivo só, e o lembrete para fazê-lo
+  const BACKUP_FORMAT = 'cosmere-builder-personagens';
+  const LAST_BACKUP_KEY = 'cosmere_last_backup';
+  const SNOOZE_KEY = 'cosmere_backup_snooze';
+  const DAY = 24 * 60 * 60 * 1000;
+  const REMIND_AFTER_DAYS = 7;
+  const SNOOZE_DAYS = 3;
 
   let _getSerializedState, _applyState, _notify;
 
@@ -162,10 +169,16 @@ const SavesManager = (() => {
             <button class="btn primary" id="sm-save-current">Salvar Personagem Atual</button>
           </div>
           ${slotsHTML}
+          <div class="sm-backup-row">
+            <button class="btn" id="sm-backup-all"${saves.length ? '' : ' disabled'}>Baixar backup de todos</button>
+            <button class="btn" id="sm-backup-restore">Restaurar backup</button>
+            <input type="file" id="sm-backup-file" accept=".json,application/json" hidden>
+          </div>
           <div class="sm-notice">
             <strong>⚠ Atenção:</strong> Os saves ficam apenas no cache do navegador (localStorage).
             Limpar o histórico ou os dados do site <strong>apagará todos os saves permanentemente</strong>.
-            Use "Exportar Ficha PDF" para guardar uma cópia segura.
+            Baixe um backup de vez em quando e guarde o arquivo; ele também leva os personagens para outro aparelho.
+            <div class="sm-backup-when">Último backup: ${lastBackupLabel()}</div>
           </div>
         </div>
       </div>
@@ -190,6 +203,16 @@ const SavesManager = (() => {
       saves.push(entry);
       writeSaves(saves);
       _notify('Personagem salvo!');
+      renderSavesModal();
+    });
+
+    modal.querySelector('#sm-backup-all')?.addEventListener('click', () => { exportAllSaves(); renderSavesModal(); });
+    const fileInput = modal.querySelector('#sm-backup-file');
+    modal.querySelector('#sm-backup-restore')?.addEventListener('click', () => fileInput?.click());
+    fileInput?.addEventListener('change', async () => {
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) return;
+      await importSavesFile(file);
       renderSavesModal();
     });
 
@@ -236,6 +259,109 @@ const SavesManager = (() => {
     });
   }
 
+  // ---- BACKUP DE TODOS OS PERSONAGENS ----
+
+  function lastBackupLabel() {
+    const t = Number(localStorage.getItem(LAST_BACKUP_KEY)) || 0;
+    return t ? formatSaveDate(new Date(t).toISOString()) : 'nunca';
+  }
+
+  function download(name, text) {
+    const blob = new Blob([text], { type: 'application/json' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportAllSaves() {
+    const saves = getSaves();
+    if (!saves.length) { if (_notify) _notify('Nenhum personagem salvo para o backup.'); return false; }
+    const stamp = new Date().toISOString().slice(0, 10);
+    download(`cosmere-personagens-${stamp}.json`,
+      JSON.stringify({ format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), saves }, null, 1));
+    localStorage.setItem(LAST_BACKUP_KEY, String(Date.now()));
+    localStorage.removeItem(SNOOZE_KEY);
+    hideBackupReminder();
+    if (_notify) _notify(`Backup de ${saves.length} personage${saves.length === 1 ? 'm' : 'ns'} baixado.`);
+    return true;
+  }
+
+  // Junta os personagens do arquivo aos que já existem: o mesmo save (id e data iguais)
+  // não duplica; um save diferente com o mesmo id entra com id novo
+  async function importSavesFile(file) {
+    let data;
+    try { data = JSON.parse(await file.text()); }
+    catch (e) { if (_notify) _notify('Arquivo inválido: não é um JSON.'); return 0; }
+    const incoming = Array.isArray(data) ? data : (data && data.format === BACKUP_FORMAT ? data.saves : null);
+    if (!Array.isArray(incoming)) { if (_notify) _notify('Este arquivo não é um backup de personagens do Cosmere Builder.'); return 0; }
+    const saves = getSaves();
+    let added = 0, skipped = 0, full = 0, nextId = Date.now();
+    for (const sv of incoming) {
+      if (!sv || typeof sv !== 'object' || !sv.profile) { skipped++; continue; }
+      const same = saves.find(x => x.id === sv.id);
+      if (same && same.savedAt === sv.savedAt) { skipped++; continue; }
+      if (saves.length >= MAX_SAVES) { full++; continue; }
+      const entry = { ...sv, summary: sv.summary || buildSaveSummary(sv) };
+      if (same || saves.some(x => x.id === entry.id) || typeof entry.id !== 'number') entry.id = nextId++;
+      saves.push(entry);
+      added++;
+    }
+    if (added && !writeSaves(saves)) return 0;
+    const parts = [`${added} personage${added === 1 ? 'm' : 'ns'} restaurado${added === 1 ? '' : 's'}`];
+    if (skipped) parts.push(`${skipped} já existia${skipped === 1 ? '' : 'm'}`);
+    if (full) parts.push(`${full} não coube${full === 1 ? '' : 'ram'} (limite de ${MAX_SAVES})`);
+    if (_notify) _notify(parts.join(' · '));
+    return added;
+  }
+
+  // Lembrete: há personagem salvo depois do último backup, e esse backup tem mais de
+  // uma semana (ou nunca foi feito). "Depois" adia por alguns dias.
+  function needsBackupReminder(now = Date.now()) {
+    const saves = getSaves();
+    if (!saves.length) return false;
+    const last   = Number(localStorage.getItem(LAST_BACKUP_KEY)) || 0;
+    const snooze = Number(localStorage.getItem(SNOOZE_KEY)) || 0;
+    if (snooze > now) return false;
+    const newest = Math.max(...saves.map(sv => new Date(sv.savedAt || 0).getTime() || 0));
+    if (newest <= last) return false;
+    if (!last) {
+      // Nunca fez backup: espera o personagem mais antigo ter pelo menos um dia
+      const oldest = Math.min(...saves.map(sv => new Date(sv.savedAt || 0).getTime() || now));
+      return now - oldest >= DAY;
+    }
+    return now - last >= REMIND_AFTER_DAYS * DAY;
+  }
+
+  function hideBackupReminder() {
+    document.getElementById('backup-reminder')?.remove();
+  }
+
+  function showBackupReminder() {
+    if (!needsBackupReminder() || document.getElementById('backup-reminder')) return false;
+    const last = Number(localStorage.getItem(LAST_BACKUP_KEY)) || 0;
+    const days = last ? Math.floor((Date.now() - last) / DAY) : 0;
+    const el = document.createElement('div');
+    el.id = 'backup-reminder';
+    el.setAttribute('role', 'status');
+    el.innerHTML = `
+      <div class="br-text"><strong>Faça um backup dos seus personagens.</strong>
+        ${last ? `O último foi há ${days} dias.` : 'Você ainda não baixou nenhum.'}
+        Eles ficam só neste navegador: limpar os dados do site apaga tudo.</div>
+      <div class="br-actions">
+        <button class="btn primary" id="br-now">Baixar backup</button>
+        <button class="btn" id="br-later">Depois</button>
+      </div>`;
+    document.body.appendChild(el);
+    el.querySelector('#br-now').addEventListener('click', exportAllSaves);
+    el.querySelector('#br-later').addEventListener('click', () => {
+      localStorage.setItem(SNOOZE_KEY, String(Date.now() + SNOOZE_DAYS * DAY));
+      hideBackupReminder();
+    });
+    return true;
+  }
+
   // ---- ENTRADA RÁPIDA (tela inicial) ----
 
   // Saves mais recentes primeiro, só com o que o card precisa
@@ -270,6 +396,7 @@ const SavesManager = (() => {
     return true;
   }
 
-  return { init, showSavesModal, hideSavesModal, getRecentSaves, loadSave };
+  return { init, isReady: () => !!_applyState, showSavesModal, hideSavesModal, getRecentSaves, loadSave,
+           exportAllSaves, importSavesFile, needsBackupReminder, showBackupReminder };
 
 })();

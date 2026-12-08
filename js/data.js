@@ -366,6 +366,35 @@ const CosData = (() => {
     if (!sp || !sp.art) return [];
     return METALS.filter(m => m[sp.art] && m[sp.art].category === sp.category).map(m => m.key);
   }
+  // O que a estaca dá, em texto: "+1 Força" ou "Alomancia de Bronze"
+  function spikeEffectLabel(sp) {
+    const info = sp && HEMALURGY_SPIKES[sp.metal];
+    if (!info) return '';
+    if (info.attr) return `+1 ${{ forca: 'Força', intelecto: 'Intelecto', consciencia: 'Consciência', vontade: 'Vontade' }[info.attr]}`;
+    const pm = sp.power && getMetal(sp.power);
+    return pm ? `${info.art === 'allo' ? 'Alomancia' : 'Feruquemia'} de ${pm.name}` : '';
+  }
+
+  // Árvores de Arte Metálica do personagem e o estado de cada poder:
+  // locked (sem o talento-chave Metalnascido) · nascent · trained (raiz comprada; Atium já vem treinado)
+  function metalTreeStatus(profile, unlocked) {
+    const mb = profile && profile.metalborn;
+    if (!mb) return [];
+    const key = getRootMetalSkill(mb.path);
+    const keyOn = !!(key && unlocked.has(key.id));
+    const out = [];
+    for (const art of ['allo', 'feru']) {
+      for (const k of mb[art] || []) {
+        const metal = getMetal(k);
+        if (!metal || !metal[art]) continue;
+        const tree = metal[art].tree;
+        const root = getRootMetalSkill(tree);
+        const trained = keyOn && ((root && unlocked.has(root.id)) || (art === 'allo' && k === 'atium'));
+        out.push({ art, metal, tree, info: metal[art], status: !keyOn ? 'locked' : trained ? 'trained' : 'nascent' });
+      }
+    }
+    return out;
+  }
 
   function getMetal(key)           { return METALS.find(m => m.key === key) || null; }
   function artTreeName(art, key)   { const m = getMetal(key); return m ? m[art].tree : null; }
@@ -580,7 +609,7 @@ const CosData = (() => {
     get METALS()                { return METALS; },
     get MISTBORN_ANCESTRY_CLASSES() { return MISTBORN_ANCESTRY_CLASSES; },
     ERA_LABEL, eraAllows, specialtyBook,
-    HEMALURGY_SPIKES, spikePowerOptions,
+    HEMALURGY_SPIKES, spikePowerOptions, spikeEffectLabel, metalTreeStatus,
     loadMistbornSkills, getMetal, artTreeName, getMetalOfTree, getArtOfTree, isMetalbornPathClass,
     isMetalSkill, getMetalSkillsByClass, getRootMetalSkill, findMetalSkillByName, buildMetalGraph,
     describeStat,

@@ -293,22 +293,7 @@ const ThemedSheet = (() => {
 
   // Árvores de Arte Metálica do personagem, com o estado de cada poder
   function metalTrees(state) {
-    const mb = state.profile.metalborn;
-    if (!mb) return [];
-    const key = CosData.getRootMetalSkill(mb.path);
-    const keyOn = !!(key && state.unlockedSkills.has(key.id));
-    const out = [];
-    for (const art of ['allo', 'feru']) {
-      for (const k of mb[art] || []) {
-        const metal = CosData.getMetal(k);
-        if (!metal || !metal[art]) continue;
-        const tree = metal[art].tree;
-        const root = CosData.getRootMetalSkill(tree);
-        const trained = keyOn && ((root && state.unlockedSkills.has(root.id)) || (art === 'allo' && k === 'atium'));
-        out.push({ art, metal, tree, info: metal[art], status: !keyOn ? 'locked' : trained ? 'trained' : 'nascent' });
-      }
-    }
-    return out;
+    return CosData.metalTreeStatus(state.profile, state.unlockedSkills);
   }
   const STATUS_LABEL = { locked: 'Aguardando talento-chave', nascent: 'Nascente', trained: 'Treinado' };
 
@@ -697,13 +682,7 @@ const ThemedSheet = (() => {
         ${myGoals.map(goalRow).join('')}${Array.from({ length: blankGoals }, () => goalRow(null)).join('')}
         <div class="lines"></div></div>`;
     // Estacas hemalúrgicas: as cravadas aparecem preenchidas; o resto fica para anotar (até 3)
-    const spikeEffect = sp => {
-      const info = CosData.HEMALURGY_SPIKES[sp.metal];
-      if (!info) return '';
-      if (info.attr) return `+1 ${{ forca: 'Força', intelecto: 'Intelecto', consciencia: 'Consciência', vontade: 'Vontade' }[info.attr]}`;
-      const pm = sp.power && CosData.getMetal(sp.power);
-      return pm ? `${info.art === 'allo' ? 'Alomancia' : 'Feruquemia'} de ${pm.name}` : '';
-    };
+    const spikeEffect = CosData.spikeEffectLabel;
     const spikeSlots = [0, 1, 2].map(i => hemo.spikes[i] || null);
     const spikesHtml = scad || hemo.count ? `
       <h2>Estacas Hemalúrgicas${hl ? ` <span class="h-stage">${hl === 3 ? `À beira de ceder a ${shard.name}` : SPIKE_STAGE[hl]} · Defesa Espiritual −${hemo.penalty}</span>` : ''}</h2>
