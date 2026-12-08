@@ -1369,10 +1369,169 @@ const SkillRenderer = (() => {
     hoveredNode = null;
   }
 
+
+  // ---- ESTACAS HEMALÚRGICAS (cravadas na árvore) ----
+  // Ficam ao redor da raiz (origem da cena em todas as visões), inclinadas para fora,
+  // com a ponta enterrada no plano, um brilho vermelho e rachaduras no ponto de impacto.
+  let _spikeObjs = [];
+  let _spikeKey = '';
+  let _shake = { x: 0, y: 0, until: 0, amp: 0 };
+  const SPIKE_SLOTS = [-90, -135, -45].map(d => d * Math.PI / 180);
+
+  function buildSpikeMesh(colorHex) {
+    const color = new THREE.Color(colorHex);
+    const metal = new THREE.MeshStandardMaterial({
+      color: color.clone().multiplyScalar(0.85), metalness: 0.92, roughness: 0.32,
+      envMap: getEnvMap(), envMapIntensity: 1.25,
+      emissive: new THREE.Color(0x3a0303), emissiveIntensity: 1,
+    });
+    const body = new THREE.Group();
+    // Lâmina de seção quadrada afinando até a ponta (o livro descreve assim)
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.004, 2.7, 4, 1), metal);
+    shaft.rotation.y = Math.PI / 4;
+    shaft.position.y = 0.35;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.12, 20), metal);
+    collar.position.y = 1.76;
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.11, 28), metal);
+    head.position.y = 1.87;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), metal);
+    cap.scale.y = 0.35; cap.position.y = 1.925;
+    body.add(shaft, collar, head, cap);
+    body.rotation.x = Math.PI / 2;          // eixo Y → Z (de pé, saindo do plano)
+    body.position.z = 0;
+    return { body, metal };
+  }
+
+  // Rachaduras no plano a partir do ponto de impacto (desenham-se aos poucos)
+  function buildImpactCracks(seed) {
+    const rng = seededRng(seed);
+    const group = new THREE.Group();
+    const lines = [];
+    const n = 6 + Math.floor(rng() * 3);
+    for (let i = 0; i < n; i++) {
+      let a = (i / n) * Math.PI * 2 + rng() * 0.6, x = 0, y = 0;
+      const pts = [new THREE.Vector3(0, 0, 0.02)];
+      const steps = 4 + Math.floor(rng() * 4);
+      for (let k = 0; k < steps; k++) {
+        a += (rng() - 0.5) * 0.9;
+        const len = 0.12 + rng() * 0.22;
+        x += Math.cos(a) * len; y += Math.sin(a) * len;
+        pts.push(new THREE.Vector3(x, y, 0.02));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.75,
+        blending: THREE.AdditiveBlending, depthWrite: false });
+      const line = new THREE.Line(geo, mat);
+      line.userData.count = pts.length;
+      group.add(line); lines.push(line);
+    }
+    return { group, lines };
+  }
+
+  function makeSpikeObj(sp, i, seed) {
+    const holder = new THREE.Group();
+    const ang = SPIKE_SLOTS[i % SPIKE_SLOTS.length];
+    const R = 1.35;
+    holder.position.set(Math.cos(ang) * R, Math.sin(ang) * R, 0);
+    const dir = { x: Math.cos(ang), y: Math.sin(ang) };
+    // Inclina para fora: o topo se afasta da raiz
+    const tilt = new THREE.Group();
+    tilt.rotation.order = 'ZXY';            // primeiro inclina, depois gira para a direção da fatia
+    tilt.rotation.z = ang - Math.PI / 2;
+    tilt.rotation.x = -0.42;
+    holder.add(tilt);
+    const { body, metal } = buildSpikeMesh(sp.color || '#9aa0a8');
+    tilt.add(body);
+
+    const glowMat = new THREE.MeshBasicMaterial({ map: getGlowTexture(), color: 0xff2a14, transparent: true,
+      opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), glowMat);
+    glow.position.z = 0.015;
+    glow.scale.set(1.5, 1.5, 1);
+    holder.add(glow);
+    const cracks = buildImpactCracks(seed + i * 7919);
+    holder.add(cracks.group);
+    return { holder, body, metal, glow, glowMat, cracks, dir, anim: null, phase: i * 1.7 };
+  }
+
+  function disposeSpikeObj(o) {
+    o.holder.parent && o.holder.parent.remove(o.holder);
+    o.holder.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material && c.material !== o.metal) c.material.dispose(); });
+    o.metal.dispose();
+  }
+
+  // list: [{ metal, color }] · animateIdx: estaca que acabou de ser cravada (cai do alto)
+  function setSpikes(list, animateIdx = -1) {
+    const key = (list || []).map(s => s.metal).join(',');
+    if (key === _spikeKey && animateIdx < 0) return;
+    _spikeKey = key;
+    _spikeObjs.forEach(disposeSpikeObj);
+    _spikeObjs = (list || []).map((sp, i) => makeSpikeObj(sp, i, key.length * 131 + i));
+    _spikeObjs.forEach((o, i) => {
+      if (mainGroup) mainGroup.add(o.holder);
+      if (i === animateIdx && clock) {
+        o.anim = { t0: clock.getElapsedTime(), impacted: false };
+        o.body.position.z = 12;
+        o.glow.scale.set(0.01, 0.01, 1);
+        o.cracks.lines.forEach(l => l.geometry.setDrawRange(0, 1));
+      }
+    });
+  }
+
+  function updateSpikes(time) {
+    // Tremor da câmera depois do impacto
+    if (camera) {
+      camera.position.x -= _shake.x; camera.position.y -= _shake.y;
+      _shake.x = _shake.y = 0;
+      if (time < _shake.until) {
+        const k = (_shake.until - time) / 0.45;
+        _shake.x = (Math.random() - 0.5) * _shake.amp * k;
+        _shake.y = (Math.random() - 0.5) * _shake.amp * k;
+        camera.position.x += _shake.x; camera.position.y += _shake.y;
+      }
+    }
+    // Com a câmera longe (visão "Todas"), as estacas crescem para continuar visíveis
+    const k = camera ? Math.min(2.6, Math.max(1, camera.position.z / 18)) : 1;
+    for (const o of _spikeObjs) {
+      // clearTree() esvazia o mainGroup a cada reconstrução: devolve a estaca
+      if (mainGroup && o.holder.parent !== mainGroup) mainGroup.add(o.holder);
+      o.holder.scale.setScalar(k);
+      o.holder.position.set(o.dir.x * 1.35 * k, o.dir.y * 1.35 * k, 0);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 1.6 + o.phase);
+      if (o.anim) {
+        const t = time - o.anim.t0;
+        const FALL = 0.42;
+        if (t < FALL) {
+          const e = t / FALL;
+          o.body.position.z = 12 * (1 - e * e * e);
+          continue;
+        }
+        o.body.position.z = 0;
+        if (!o.anim.impacted) {
+          o.anim.impacted = true;
+          _shake = { x: 0, y: 0, until: time + 0.45, amp: 0.35 };
+        }
+        const a = Math.min(1, (t - FALL) / 0.6);
+        const burst = a < 0.25 ? a / 0.25 * 3.2 : 3.2 - (a - 0.25) / 0.75 * 1.7;
+        o.glow.scale.set(burst, burst, 1);
+        o.glowMat.opacity = 0.9 - a * 0.35;
+        o.cracks.lines.forEach(l => l.geometry.setDrawRange(0, Math.max(2, Math.ceil(l.userData.count * a))));
+        if (a >= 1) o.anim = null;
+        continue;
+      }
+      const gs = 1.4 + pulse * 0.25;
+      o.glow.scale.set(gs, gs, 1);
+      o.glowMat.opacity = 0.4 + pulse * 0.2;
+      o.metal.emissiveIntensity = 0.7 + pulse * 0.6;
+      o.cracks.lines.forEach(l => { l.material.opacity = 0.45 + pulse * 0.35; });
+    }
+  }
+
   // ---- ANIMATION LOOP ----
   function animate() {
     animFrame = requestAnimationFrame(animate);
     const time = clock.getElapsedTime();
+    updateSpikes(time);
 
     // Animate node glow pulsing + crystal rotation
     for (const obj of nodeObjects) {
@@ -2786,6 +2945,6 @@ const SkillRenderer = (() => {
 
     requestAnimationFrame(animateStep);
   }
-  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme };
+  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes };
 
 })();

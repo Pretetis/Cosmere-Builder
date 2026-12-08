@@ -34,12 +34,8 @@ const ThemedSheet = (() => {
   // Personagem sem Ordem: tema neutro com o símbolo da cosmere
   const NEUTRAL = { glyph: 'svg/Cosmere_symbol.svg', order: '#3f4a66', order2: '#8b96b8', ink: '#1c2335', soft: '#dfe3ee' };
 
-  // Scadrial: caminhos de tabela completa têm paleta fixa; os de um metal só usam a cor do metal
+  // Scadrial: sem poder metálico, tons de cinza e cinzas
   const SCADRIAL = { glyph: 'svg/mundos/scadrial.svg', order: '#5a5048', order2: '#a3968a', ink: '#2a231e', soft: '#ebe5de', paper: '#f5f2ec' };
-  const PATH_THEMES = {
-    'Nascido da Bruma': { ...SCADRIAL, order: '#4b5666', order2: '#a9b4c2', ink: '#1e242c', soft: '#e4e7eb' },
-    'Feruquemista':     { ...SCADRIAL, order: '#7a4e1d', order2: '#c8933f', ink: '#3a240c', soft: '#f1e3cc' },
-  };
 
   const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
   const mix = (a, b, t) => '#' + rgbOf(a).map((v, i) =>
@@ -47,15 +43,156 @@ const ThemedSheet = (() => {
   // Cor de tinta legível a partir da cor do metal (alguns metais são quase brancos)
   const metalInk = c => mix(c, '#1d1b19', 0.4);
 
-  function metalPalette(primary, secondary) {
+  // Símbolo do metal: o alomântico (Metals/) ou o feruquímico de Terris (Feruquemia/)
+  const metalSvg = (metal, art) => art === 'feru' ? metal.svg.replace('/Metals/', '/Feruquemia/') : metal.svg;
+  // Fragmento que fala com quem tem estacas: Ruína na Era 1 (e na livre), Harmonia na Era 2
+  const SHARDS = {
+    ruina:    { name: 'Ruína',    glyph: 'svg/Mistborn/Fragmentos/Ruina.svg',    color: '#7a1010' },
+    harmonia: { name: 'Harmonia', glyph: 'svg/Mistborn/Fragmentos/Harmonia.svg', color: '#7a5a12' },
+  };
+  const shardFor = era => (era === 2 || era === '2') ? SHARDS.harmonia : SHARDS.ruina;
+
+  // Mesmo matiz do metal com outra luminosidade: as cores dos metais são claras demais para o papel
+  function shade(hex, light, satBoost = 1.25) {
+    const [r, g, b] = rgbOf(hex).map(v => v / 255);
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    const l0 = (max + min) / 2;
+    let h = 0, s = d ? d / (1 - Math.abs(2 * l0 - 1)) : 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    s = Math.min(1, s * satBoost);
+    const c = (1 - Math.abs(2 * light - 1)) * s, x = c * (1 - Math.abs((h % 2 + 2) % 2 - 1)), m = light - c / 2;
+    const [r1, g1, b1] = h < 0 ? [c, 0, x] : h < 1 ? [c, x, 0] : h < 2 ? [x, c, 0] : h < 3 ? [0, c, x] : h < 4 ? [0, x, c] : h < 5 ? [x, 0, c] : [c, 0, x];
+    return '#' + [r1, g1, b1].map(v => Math.round((v + m) * 255).toString(16).padStart(2, '0')).join('');
+  }
+
+  // Paleta da ficha a partir do metal principal (e do segundo, no Duplonato)
+  function metalPalette(primary, secondary, glyph, art) {
     return {
       ...SCADRIAL,
-      glyph: primary.svg,
-      order: mix(primary.color, '#1d1b19', 0.5),
-      order2: mix((secondary || primary).color, '#1d1b19', 0.12),
-      ink: mix(primary.color, '#000000', 0.78),
-      soft: mix(primary.color, '#ffffff', 0.72),
+      glyph: glyph || metalSvg(primary, art),
+      order: shade(primary.color, 0.36),
+      order2: shade((secondary || primary).color, 0.62),
+      ink: shade(primary.color, 0.17),
+      soft: shade(primary.color, 0.9, 1),
+      paper: shade(primary.color, 0.965, 0.6),
     };
+  }
+
+
+  // ---- HEMALURGIA: rachaduras e manchas ----
+  // Gerador com semente (o mesmo personagem sempre racha do mesmo jeito)
+  function rng(seedStr) {
+    let h = 1779033703 ^ String(seedStr).length;
+    for (const ch of String(seedStr)) { h = Math.imul(h ^ ch.charCodeAt(0), 3432918353); h = h << 13 | h >>> 19; }
+    return () => {
+      h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909);
+      return ((h ^= h >>> 16) >>> 0) / 4294967296;
+    };
+  }
+  // Rachaduras que nascem das bordas e avançam para dentro, com galhos; level 1..3
+  function crackPaths({ seed, level, w, h, color = '#5a0d0d', glow = '#b3261e', scale = 1 }) {
+    if (!level) return '';
+    const R = rng(seed);
+    const count = [0, 3, 6, 9][level];
+    const unit = Math.min(w, h) / 34 * scale;
+    const out = [];
+    const walk = (x, y, ang, steps, width, depth) => {
+      const pts = [[x, y]];
+      for (let i = 0; i < steps; i++) {
+        ang += (R() - 0.5) * 0.9;
+        const len = unit * (0.5 + R() * 0.9);
+        x += Math.cos(ang) * len; y += Math.sin(ang) * len;
+        pts.push([x, y]);
+        if (depth < 2 && R() < 0.16 + level * 0.04) walk(x, y, ang + (R() < 0.5 ? -1 : 1) * (0.5 + R() * 0.6), Math.max(2, Math.round(steps * 0.45)), width * 0.55, depth + 1);
+      }
+      const d = 'M' + pts.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L');
+      out.push(`<path d="${d}" stroke="${glow}" stroke-opacity="${0.06 + level * 0.03}" stroke-width="${(width * 3).toFixed(2)}"/>`,
+               `<path d="${d}" stroke="${color}" stroke-opacity="${0.32 + level * 0.1}" stroke-width="${width.toFixed(2)}"/>`);
+    };
+    for (let k = 0; k < count; k++) {
+      const side = Math.floor(R() * 4);
+      const t = 0.08 + R() * 0.84;
+      const [x, y, a] = side === 0 ? [t * w, 0, Math.PI / 2] : side === 1 ? [w, t * h, Math.PI] : side === 2 ? [t * w, h, -Math.PI / 2] : [0, t * h, 0];
+      walk(x, y, a + (R() - 0.5) * 0.9, 3 + level * 2 + Math.floor(R() * 3), unit * (0.04 + level * 0.016), 0);
+    }
+    return `<g fill="none" stroke-linecap="round" stroke-linejoin="round">${out.join('')}</g>`;
+  }
+  // Manchas de ferrugem/sangue espalhadas pela página
+  function stainCircles({ seed, level, w, h }) {
+    if (!level) return '';
+    const R = rng(seed + ':m');
+    const n = [0, 2, 4, 7][level];
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      const r = Math.min(w, h) * (0.04 + R() * 0.1);
+      out += `<circle cx="${(R() * w).toFixed(1)}" cy="${(R() * h).toFixed(1)}" r="${r.toFixed(1)}" fill="url(#hs)" opacity="${(0.25 + level * 0.15).toFixed(2)}"/>`;
+    }
+    return `<defs><radialGradient id="hs"><stop offset="0" stop-color="#7a1810" stop-opacity=".22"/><stop offset=".6" stop-color="#8a2a14" stop-opacity=".1"/><stop offset="1" stop-color="#8a2a14" stop-opacity="0"/></radialGradient></defs>${out}`;
+  }
+  // Tema puxado para o vermelho de Ruína conforme o número de estacas
+  function corruptTheme(theme, level) {
+    if (!level) return theme;
+    const t = [0, 0.22, 0.42, 0.62][level];
+    return { ...theme, order: mix(theme.order, '#8b1a1a', t), order2: mix(theme.order2, '#c0392b', t),
+      ink: mix(theme.ink, '#3a0808', t * 0.8), soft: mix(theme.soft, '#ecd2ca', t),
+      paper: mix(theme.paper || '#faf6ee', '#ead8cb', t * 0.75) };
+  }
+  const SPIKE_STAGE = ['', 'Teia espiritual perturbada', 'Teia espiritual fraturada', 'À beira de ceder a um Fragmento'];
+
+  // ---- IDEAIS: a ficha se enche de Luz das Tempestades a cada Ideal (0 = Ordem escolhida, nenhum jurado) ----
+  const IDEAL_STAGE = ['Esfera apagada', 'Primeira centelha', 'A Luz desperta', 'O espreno se manifesta', 'Armadura Fractal'];
+  // 0–1: cores frias e apagadas, como uma esfera sem Luz; do 2º em diante a cor da Ordem aparece inteira
+  function infuseTheme(theme, il) {
+    if (il == null || il >= 2) return theme;
+    const t = il === 0 ? 0.6 : 0.3;
+    return { ...theme, order: mix(theme.order, '#6c7076', t), order2: mix(theme.order2, '#a9adb2', t),
+      ink: mix(theme.ink, '#2a2c30', t * 0.5), soft: mix(theme.soft, '#e6e6e4', t),
+      paper: mix(theme.paper || '#faf6ee', '#f1f1ef', t) };
+  }
+  // Fitas de luz do espreno girando em volta do brasão (sempre o mesmo desenho para o mesmo personagem)
+  function sprenRibbons(seed, il) {
+    const R = rng(seed + ':spren');
+    const n = il >= 3 ? 3 : 2;
+    let out = '';
+    for (let k = 0; k < n; k++) {
+      // só do lado esquerdo do brasão (de baixo, passando pela esquerda, até o alto), para não cobrir o nome
+      const a0 = Math.PI * (0.5 + R() * 0.25), span = Math.PI * (0.65 + R() * 0.4), r0 = 16.5 + R() * 2.5;
+      const pts = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = a0 + span * i / 24, r = r0 + Math.sin(i / 24 * Math.PI * (2 + k)) * 2.2;
+        pts.push([20 + Math.cos(a) * r, 20 + Math.sin(a) * r]);
+      }
+      const d = 'M' + pts.map(p => p[0].toFixed(2) + ' ' + p[1].toFixed(2)).join('L');
+      out += `<path class="rb-glow" d="${d}"/><path class="rb" d="${d}" stroke-width="${(0.35 + k * 0.12).toFixed(2)}"/>`;
+      const e = pts[pts.length - 1];
+      out += `<circle class="rb-tip" cx="${e[0].toFixed(2)}" cy="${e[1].toFixed(2)}" r="${(0.55 + R() * 0.35).toFixed(2)}"/>`;
+    }
+    return `<svg class="spren-rb${il >= 3 ? ' vivid' : ''}" viewBox="0 0 40 40">${out}</svg>`;
+  }
+  // Espada Fractal: lâmina longa e levemente curva, guarda em asas e o glifo da Ordem gravado na base (ponta à direita)
+  const shardblade = glyphUrl => `<svg class="blade" viewBox="0 0 600 44" preserveAspectRatio="xMidYMid meet">
+    <defs><linearGradient id="bl-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="var(--order-soft)"/><stop offset=".42" stop-color="#ffffff"/><stop offset=".58" stop-color="var(--order-soft)"/><stop offset="1" stop-color="var(--order-2)"/></linearGradient></defs>
+    <path class="bl-body" d="M128 14.5 C 250 12.5, 430 15, 556 20.6 L 597 22 L 556 23.4 C 430 29, 250 31.5, 128 29.5 Z"/>
+    <path class="bl-flare" d="M128 14.5 C 134 6, 146 3.5, 156 7 C 162 4, 172 4.5, 178 9 C 184 7.5, 192 9, 196 12.8 C 170 13.2, 150 13.8, 128 14.5 Z"/>
+    <path class="bl-flare" d="M128 29.5 C 136 35, 146 37, 154 34.5 C 160 33, 166 31.8, 170 30.6 C 156 30.2, 142 29.9, 128 29.5 Z"/>
+    <path class="bl-fuller" d="M140 22 C 280 21.6, 420 21.8, 540 22"/>
+    <path class="bl-guard" d="M128 22 C 121 11, 112 3, 100 1 C 107 8, 110 15, 108 22 C 110 29, 107 36, 100 43 C 112 41, 121 33, 128 22 Z"/>
+    <circle class="bl-knot" cx="117" cy="22" r="4.6"/>
+    <rect class="bl-grip" x="46" y="18" width="62" height="8" rx="2.5"/>
+    <path class="bl-wrap" d="M54 18 L60 26 M66 18 L72 26 M78 18 L84 26 M90 18 L96 26"/>
+    <path class="bl-pommel" d="M22 22 L34 13.5 L46 22 L34 30.5 Z"/><circle class="bl-gem" cx="34" cy="22" r="3"/>
+    ${glyphUrl ? `<foreignObject x="200" y="14" width="18" height="16"><div xmlns="http://www.w3.org/1999/xhtml" class="glyph bl-sigil" style="--src:url(${glyphUrl})"></div></foreignObject>` : ''}
+  </svg>`;
+  // Armadura Fractal: placas sobrepostas nos cantos e nas bordas da página (viewBox da página A4)
+  function shardplateFrame(il) {
+    const corner = `<g class="pl" transform="scale(.5)">
+      <path d="M0 0H46L40 6H6V40L0 46Z"/><path d="M8 8H34L29 13H13V29L8 34Z" class="pl-2"/>
+      <path d="M15 15H24L20 19H19V20L15 24Z" class="pl-3"/><circle cx="3" cy="3" r="1" class="rv"/><circle cx="42" cy="3" r=".8" class="rv"/><circle cx="3" cy="42" r=".8" class="rv"/></g>`;
+    return `<svg class="plate-frame p${il}" viewBox="0 0 210 297" preserveAspectRatio="none">
+      <rect class="seam" x="2.2" y="2.2" width="205.6" height="292.6" rx="1.5"/>
+      ${corner}<g transform="translate(210 0) scale(-1 1)">${corner}</g>
+      <g transform="translate(0 297) scale(1 -1)">${corner}</g><g transform="translate(210 297) scale(-1 -1)">${corner}</g></svg>`;
   }
 
   // Decide o tema e o tipo de ficha: radiant · metal · scadrial · neutral
@@ -64,14 +201,13 @@ const ThemedSheet = (() => {
     if (p.radiantClass && THEMES[p.radiantClass]) return { mode: 'radiant', theme: THEMES[p.radiantClass] };
     const mb = p.metalborn;
     if (mb && mb.path && CosData.METALBORN_PATHS[mb.path]) {
-      const allo = (mb.allo || []).map(k => CosData.getMetal(k)).filter(Boolean);
-      const feru = (mb.feru || []).map(k => CosData.getMetal(k)).filter(Boolean);
-      let theme = PATH_THEMES[mb.path];
-      if (!theme) {
-        const first = allo[0] || feru[0];
-        theme = first ? metalPalette(first, mb.path === 'Duplonato' ? feru[0] : null) : SCADRIAL;
-      }
-      return { mode: 'metal', theme };
+      // Metal principal: o primeiro treinado (Nascido da Bruma/Feruquemista treinam aos poucos) ou o primeiro escolhido
+      const trees = metalTrees(state);
+      const main = trees.find(t => t.status === 'trained') || trees[0];
+      if (!main) return { mode: 'metal', theme: SCADRIAL };
+      const fullTable = CosData.METALBORN_PATHS[mb.path].allo === 'all' || CosData.METALBORN_PATHS[mb.path].feru === 'all';
+      const second = mb.path === 'Duplonato' ? (trees.find(t => t.art === 'feru') || {}).metal : null;
+      return { mode: 'metal', theme: metalPalette(main.metal, second, fullTable ? SCADRIAL.glyph : null, main.art) };
     }
     const scadrian = p.setting === 'mistborn' || p.race === 'kandra' || p.race === 'koloss';
     return { mode: scadrian ? 'scadrial' : 'neutral', theme: scadrian ? SCADRIAL : NEUTRAL };
@@ -149,7 +285,7 @@ const ThemedSheet = (() => {
     if (skill.pool === 'art') {
       const metal = CosData.getMetalOfTree(skill.cls);
       const art = CosData.getArtOfTree(skill.cls);
-      if (metal) return { label: `${metal.name} · ${art === 'feru' ? 'Feruq.' : 'Alom.'}`, glyph: metal.svg, color: metalInk(metal.color), bond: false };
+      if (metal) return { label: `${metal.name} · ${art === 'feru' ? 'Feruq.' : 'Alom.'}`, glyph: metalSvg(metal, art), color: metalInk(metal.color), bond: false };
     }
     if (skill.pool === 'path') return { label: skill.cls, glyph: 'order', bond: true };
     return { label: skill.cls, glyph: null, bond: false };
@@ -181,10 +317,152 @@ const ThemedSheet = (() => {
     const root = pool.find(s => s.rank === 0);
     const named = n => pool.find(s => s.name.startsWith(n));
     const list = [root, named('Segundo Ideal'), named('Terceiro Ideal'), named('Quarto Ideal')];
-    return list.map(s => ({
+    const out = list.map(s => ({
       on: !!(s && state.unlockedSkills.has(s.id)),
       level: s && s.reqStat === 'level' ? s.reqVal : null,
     }));
+    return out;
+  }
+  // Quantos Ideais seguidos o Radiante já jurou (0–4); null para quem não tem Ordem
+  function idealLevel(state) {
+    const cls = state.profile.radiantClass;
+    if (!cls || !THEMES[cls]) return null;
+    const track = idealTrack(state, cls);
+    const n = track.findIndex(i => !i.on);
+    return n === -1 ? track.length : n;
+  }
+
+
+  // ---- PÁGINA DE ESTATÍSTICAS ----
+  // Radar de atributos, radar das trilhas e mapa de todas as árvores (como na ficha padrão), nas cores do tema
+  const CLASS_INK = { 'Agente': '#1f8a4c', 'Emissário': '#b07d06', 'Caçador': '#bf3a2e', 'Líder': '#2462b0',
+    'Erudito': '#5b45b0', 'Guerreiro': '#c4621a', 'Cantor': '#b0532f', 'Kandra': '#2f8a6c', 'Sangue-Koloss': '#3d5fa8',
+    'Brumoso': '#4f7fae', 'Nascido da Bruma': '#56677e', 'Feruquemista': '#9a6a2c', 'Ferroso': '#a4652f', 'Duplonato': '#6a62a8' };
+  const SHORT = { 'Corredor dos Ventos': 'Corredor', 'Dançarino de Precipícios': 'Dançarino', 'Sentinela da Verdade': 'Sentinela',
+    'Guardião das Pedras': 'Guardião', 'Nascido da Bruma': 'N. da Bruma' };
+  const treeLabel = cls => {
+    const m = CosData.getMetalOfTree(cls);
+    if (m) return `${m.name} (${CosData.getArtOfTree(cls) === 'feru' ? 'Feruq.' : 'Alom.'})`;
+    return SHORT[cls] || cls;
+  };
+  const treeColor = cls => {
+    if (THEMES[cls]) return THEMES[cls].order;
+    const m = CosData.getMetalOfTree(cls);
+    if (m) return shade(m.color, 0.4);
+    return CLASS_INK[cls] || '#6b625a';
+  };
+  const f1 = n => n.toFixed(2);
+
+  function radarSvg(labels, values, max, color, title) {
+    const W = 88, H = 78, cx = W / 2, cy = H / 2 + 3, R = 23, N = labels.length;
+    const ang = i => Math.PI / 2 - 2 * Math.PI * i / N;
+    const pt = (i, r) => [cx + Math.cos(ang(i)) * r, cy - Math.sin(ang(i)) * r];
+    const inner = R * 0.12, rad = v => inner + Math.min(v / max, 1) * (R - inner);
+    const poly = rs => rs.map((r, i) => pt(i, r).map(f1).join(',')).join(' ');
+    const rings = [0.25, 0.5, 0.75, 1].map(f => `<polygon points="${poly(labels.map(() => inner + f * (R - inner)))}" class="rg"/>`).join('');
+    const spokes = labels.map((_, i) => { const [x1, y1] = pt(i, inner), [x2, y2] = pt(i, R); return `<line x1="${f1(x1)}" y1="${f1(y1)}" x2="${f1(x2)}" y2="${f1(y2)}" class="rg"/>`; }).join('');
+    const rs = values.map(rad);
+    const dotsS = rs.map((r, i) => { const [x, y] = pt(i, r); return `<circle cx="${f1(x)}" cy="${f1(y)}" r=".9" fill="${color}"/>`; }).join('');
+    const lbls = labels.map((l, i) => {
+      const [x, y] = pt(i, R + 5.5), c = Math.cos(ang(i));
+      const anchor = Math.abs(c) < 0.2 ? 'middle' : c > 0 ? 'start' : 'end';
+      return `<text x="${f1(x)}" y="${f1(y + 1)}" text-anchor="${anchor}" class="rl">${esc(l[0])}</text>` +
+        (l[1] != null ? `<text x="${f1(x)}" y="${f1(y + 3.8)}" text-anchor="${anchor}" class="rv">${esc(l[1])}</text>` : '');
+    }).join('');
+    return `<svg viewBox="0 0 ${W} ${H}" class="radar"><text x="${cx}" y="4" text-anchor="middle" class="rt">${esc(title)}</text>
+      ${rings}${spokes}<polygon points="${poly(rs)}" fill="${color}" fill-opacity=".2" stroke="${color}" stroke-width=".6"/>${dotsS}${lbls}</svg>`;
+  }
+
+  function statsPageHtml(state, theme, base, radiantCls, trees, footer, layer = '') {
+    const p = state.profile, a = state.attributes, has = id => state.unlockedSkills.has(id);
+    const entries = [];
+    const add = (cls, g) => { if (g && g.skills && g.skills.length) entries.push({ cls, skills: g.skills }); };
+    CosData.CLASSES.forEach(c => add(c, CosData.buildGraph(c)));
+    if (radiantCls) add(radiantCls, CosData.buildRadiantGraph(radiantCls));
+    (CosData.ADDITIONAL_CLASSES || []).forEach(c => {
+      const g = CosData.buildAdditionalGraph(c);
+      if (g.skills.some(s => has(s.id))) add(c, g);
+    });
+    const mbPath = p.metalborn && p.metalborn.path;
+    if (mbPath) add(mbPath, CosData.buildMetalGraph(mbPath));
+    // Artes Metálicas: só as árvores em que o personagem já tem algo (senão o Nascido da Bruma vira 16 fatias vazias)
+    trees.forEach(t => { const g = CosData.buildMetalGraph(t.tree); if (g.skills.some(s => has(s.id) && !s.isPower) || t.status === 'trained') add(t.tree, g); });
+
+    // Radares
+    const attrVals = ['forca', 'velocidade', 'intelecto', 'vontade', 'consciencia', 'presenca'].map(k => a[k] || 0);
+    const attrRadar = radarSvg(['FOR', 'VEL', 'INT', 'VON', 'CON', 'PRE'].map((l, i) => [l, attrVals[i]]), attrVals,
+      Math.max(5, ...attrVals), theme.order, 'Atributos');
+    const main = entries.filter(e => !CosData.getMetalOfTree(e.cls));
+    const prog = main.map(e => { const n = e.skills.filter(s => has(s.id)).length; return { e, n, t: e.skills.length }; });
+    const pathRadar = radarSvg(prog.map(x => [treeLabel(x.e.cls), `${x.n}/${x.t}`]), prog.map(x => x.n / (x.t || 1) * 10), 10,
+      theme.order2 === theme.order ? theme.order : mix(theme.order, theme.order2, 0.35), 'Trilhas');
+
+    // Mapa: cada árvore numa fatia, nós por patamar do centro para fora
+    const S = 186, cx = S / 2, cy = S / 2, rootR = S * 0.085, outerR = S * 0.39, N = entries.length;
+    const sectH = Math.PI / N * 0.8;
+    const pos = {}, lines = [], nodes = [], labels = [];
+    entries.forEach((e, idx) => {
+      const ac = Math.PI / 2 - 2 * Math.PI * idx / N;
+      const color = treeColor(e.cls);
+      const byName = new Map(e.skills.map(s => [s.name, s]));
+      const root = e.skills.find(s => s.rank === 0) || e.skills.find(s => !s.deps.length);
+      const maxR = Math.max(1, ...e.skills.map(s => s.rank || 0));
+      const angOf = {}, tgt = {};
+      if (root) { pos[root.id] = [cx + Math.cos(ac) * rootR, cy - Math.sin(ac) * rootR]; angOf[root.id] = ac; }
+      for (let r = 1; r <= maxR; r++) {
+        const ns = e.skills.filter(s => s !== root && (s.rank || 1) === r);
+        ns.forEach(n => {
+          const ps = n.deps.map(d => byName.get(d)).filter(q => q && angOf[q.id] != null);
+          tgt[n.id] = ps.length ? ps.reduce((sum, q) => sum + angOf[q.id], 0) / ps.length : ac;
+        });
+        ns.sort((x, y) => tgt[x.id] - tgt[y.id]);
+        ns.forEach((n, i) => {
+          const t = ns.length > 1 ? i / (ns.length - 1) - 0.5 : 0;
+          const ang = ac + t * sectH * 2;
+          let rr = rootR + r / maxR * (outerR - rootR);
+          if (ns.length > 2) rr += i % 2 ? -1.2 : 1.2;
+          angOf[n.id] = ang;
+          pos[n.id] = [cx + Math.cos(ang) * rr, cy - Math.sin(ang) * rr];
+        });
+      }
+      // Sem pré-requisito na própria árvore: liga ao nó raiz (como no 3D)
+      const parentsOf = s => {
+        const ps = s.deps.map(d => byName.get(d)).filter(Boolean);
+        return ps.length || s === root || !root ? ps : [root];
+      };
+      e.skills.forEach(s => parentsOf(s).forEach(q => {
+        if (!pos[q.id] || !pos[s.id]) return;
+        const on = has(s.id) && has(q.id);
+        lines.push(`<line x1="${f1(pos[q.id][0])}" y1="${f1(pos[q.id][1])}" x2="${f1(pos[s.id][0])}" y2="${f1(pos[s.id][1])}" ${on ? `stroke="${color}" stroke-width=".55"` : 'class="off"'}/>`);
+      }));
+      e.skills.forEach(s => {
+        if (!pos[s.id]) return;
+        const r = s === root ? 1.7 : 0.95;
+        nodes.push(has(s.id) ? `<circle cx="${f1(pos[s.id][0])}" cy="${f1(pos[s.id][1])}" r="${r}" fill="${color}"/>`
+          : `<circle cx="${f1(pos[s.id][0])}" cy="${f1(pos[s.id][1])}" r="${r}" class="nd"/>`);
+      });
+      const n = e.skills.filter(s => has(s.id)).length;
+      const lx = cx + Math.cos(ac) * (outerR + 6), ly = cy - Math.sin(ac) * (outerR + 6);
+      const c = Math.cos(ac), anchor = Math.abs(c) < 0.25 ? 'middle' : c > 0 ? 'start' : 'end';
+      labels.push(`<text x="${f1(lx)}" y="${f1(ly)}" text-anchor="${anchor}" class="ml" fill="${color}">${esc(treeLabel(e.cls))}</text>
+        <text x="${f1(lx)}" y="${f1(ly + 3.2)}" text-anchor="${anchor}" class="mv">${n}/${e.skills.length}</text>`);
+    });
+    const rings = [rootR, (rootR + outerR) / 2, outerR].map(r => `<circle cx="${cx}" cy="${cy}" r="${f1(r)}" class="ring"/>`).join('');
+    const total = collectTalents(state).length;
+
+    return `
+<section class="page stats" id="p-stats">
+  <div class="watermark wm-2 glyph" style="--src:url(${base}${theme.glyph})"></div>${layer}
+  <h2>Estatísticas</h2>
+  <div class="st-sub">${esc(p.name || 'Personagem')} · Nível ${p.level} · ${total} talento${total === 1 ? '' : 's'} · ${entries.filter(e => e.skills.some(s => has(s.id))).length} árvore(s) com progresso</div>
+  <div class="radars"><div class="card">${attrRadar}</div><div class="card">${pathRadar}</div></div>
+  <h2>Mapa de Habilidades</h2>
+  <div class="card map">
+    <svg viewBox="0 0 ${S} ${S}" class="mandala">${rings}${lines.join('')}${nodes.join('')}${labels.join('')}</svg>
+    <div class="map-center glyph" style="--src:url(${base}${theme.glyph})"></div>
+  </div>
+  <div class="foot"><span>Cosmere Builder · ficha não oficial</span><span class="pg">${esc(footer)}</span></div>
+</section>`;
   }
 
   // ---- HTML ----
@@ -197,8 +475,18 @@ const ThemedSheet = (() => {
     const def = {
       physical: 10 + a.forca + a.velocidade,
       cognitive: 10 + a.intelecto + a.vontade,
-      spiritual: 10 + a.consciencia + a.presenca,
+      spiritual: 10 + a.consciencia + a.presenca - ((state.hemalurgy && state.hemalurgy.penalty) || 0),
     };
+    // Hemalurgia: a ficha racha e escurece conforme as estacas (1 a 3)
+    const hemo = state.hemalurgy || { count: 0, spikes: [], penalty: 0 };
+    const hl = Math.min(hemo.count, 3);
+    const shard = shardFor(p.era);
+    const seedBase = (p.name || 'personagem') + ':' + hemo.spikes.map(sp => sp.metal).join(',');
+    // Ideais (Radiantes): 0 = Ordem sem Ideal jurado … 4 = Quarto Ideal; as estacas sufocam a Luz
+    const il = ctx.il;
+    const lightK = Math.max(0.15, 1 - hl * 0.28).toFixed(2);
+    const hemaLayer0 = key => hl ? `<svg class="hema-layer" viewBox="0 0 210 297" preserveAspectRatio="none">${stainCircles({ seed: seedBase + key, level: hl, w: 210, h: 297 })}${crackPaths({ seed: seedBase + key, level: hl, w: 210, h: 297 })}</svg>` : '';
+    const hemaLayer = key => hemaLayer0(key) + (il >= 4 ? `<div class="light-wash"></div>${shardplateFrame(il)}` : '');
 
     // Trilhas mundanas com talento comprado
     const talents = collectTalents(state);
@@ -258,8 +546,8 @@ const ThemedSheet = (() => {
       const rank = (state.metalPericias || {})[k] || 0;
       return { info, rank, mod: rank + (a[info.attr] || 0) };
     };
-    const metalGlyph = (m, cls = '') =>
-      `<div class="mg ${cls}" style="--mc:${metalInk(m.color)};--ms:${mix(m.color, '#ffffff', 0.55)}"><div class="glyph" style="--src:url(${base}${m.svg})"></div></div>`;
+    const metalGlyph = (m, cls = '', art = 'allo') =>
+      `<div class="mg ${cls}${art === 'feru' ? ' feru' : ''}" style="--mc:${metalInk(m.color)};--ms:${mix(m.color, '#ffffff', 0.55)}"><div class="glyph" style="--src:url(${base}${metalSvg(m, art)})"></div></div>`;
     const metalSnippet = t => {
       if (t.status === 'locked') return 'Liberada com o talento-chave Metalnascido.';
       if (t.status === 'nascent') return 'Poder nascente: só efeitos narrativos pequenos até concluir o objetivo Metalnascido.';
@@ -273,7 +561,7 @@ const ThemedSheet = (() => {
       const traits = (t.art === 'allo' ? [t.info.category, t.info.pushPull, t.info.intExt] : [t.info.category, t.info.alloy]).filter(Boolean).join(' · ');
       return `
         <div class="card surge metal">
-          <div class="top">${metalGlyph(t.metal)}
+          <div class="top">${metalGlyph(t.metal, '', t.art)}
             <div><div class="nm">${esc(t.metal.name)}</div><div class="meta">${esc(who)} · ${esc(t.info.effect)}</div></div></div>
           <div class="row"><span class="mlabel">${esc(sk.info.name)}</span>${dots(sk.rank)}<span class="modbox">${sign(sk.mod)}</span></div>
           <div class="mstate"><span class="st-tag ${t.status}">${STATUS_LABEL[t.status]}</span><span class="cat">${esc(traits)}</span></div>
@@ -298,7 +586,7 @@ const ThemedSheet = (() => {
           ${cats.map(c => `
           <div class="mt-row"><div class="mt-cat">${esc(CATEGORY_LABEL[c] || c)}</div>
             <div class="mt-chips${dense ? ' four' : ''}">${byCat[c].map(t => `
-              <div class="mchip ${t.status}">${metalGlyph(t.metal, 'sm')}
+              <div class="mchip ${t.status}">${metalGlyph(t.metal, 'sm', t.art)}
                 <div class="mc-t"><b>${esc(t.metal.name)}${arts.length > 1 ? ` <em>${t.art === 'feru' ? 'F' : 'A'}</em>` : ''}</b>${dense ? '' : `<small>${esc(t.info.effect)}</small>`}</div>
                 <i class="mark ${t.status}"></i></div>`).join('')}
             </div></div>`).join('')}
@@ -357,6 +645,7 @@ const ThemedSheet = (() => {
       oath && oath['2_oath'] ? oath['2_oath'] + '.' : '',
       oath && oath['3_oath'] ? oath['3_oath'] + '.' : '',
       '',
+      '',
     ] : [];
     const idealTrackHtml = radiantCls ? `
       <div class="ideals">
@@ -366,33 +655,74 @@ const ThemedSheet = (() => {
       </div>` : isMetal && trees.length ? `
       <div class="ideals">
         <div class="label">Metais</div>
-        <div class="coin-row">${trees.slice(0, 6).map(t => `<span class="coin ${t.status}" title="${esc(t.tree)}">${metalGlyph(t.metal, 'xs')}</span>`).join('')}${trees.length > 6 ? `<span class="coin more">+${trees.length - 6}</span>` : ''}</div>
+        <div class="coin-row">${trees.slice(0, 6).map(t => `<span class="coin ${t.status}" title="${esc(t.tree)}">${metalGlyph(t.metal, 'xs', t.art)}</span>`).join('')}${trees.length > 6 ? `<span class="coin more">+${trees.length - 6}</span>` : ''}</div>
         <div class="motto">${esc(CosData.METALBORN_PATHS[mbPath].en || '')}</div>
       </div>` : '<div></div>';
     // Objetivos Metalnascidos no lugar dos Ideais (até 4 poderes; mais que isso, a tabela já mostra)
+    // Cada objetivo é um cartão: medalhão do metal, trilha de 3 marcos (como no livro) e a recompensa
+    const goalReward = t => {
+      const feru = t.art === 'feru';
+      if (t.status === 'trained') return feru ? 'Mentemetal pronta: poder completo e árvore de talentos liberados.'
+        : 'Concluído: poder completo e árvore de talentos liberados.';
+      if (t.status === 'locked') return 'Começa ao comprar o talento-chave do caminho.';
+      return feru ? 'Recompensa: o poder completo de ' + t.metal.name + ' e a árvore de talentos da Mentemetal.'
+        : 'Recompensa: o poder completo de ' + t.metal.name + ' e a árvore de talentos do metal.';
+    };
     const goalsHtml = isMetal && trees.length && trees.length <= 4 ? `
       <h2>Objetivos Metalnascidos</h2>
-      <div class="oaths goals" style="grid-template-columns:repeat(${trees.length}, 1fr)">${trees.map(t => `
-        <div class="card oath${t.status === 'trained' ? ' done' : ''}">${metalGlyph(t.metal, 'goal')}
-          <div class="q"><b>${t.art === 'feru' ? 'Construir sua Mentemetal' : 'Treinar seu Poder'}</b><br>${esc(t.tree)}</div>
-          <div class="st">${STATUS_LABEL[t.status]}</div></div>`).join('')}
+      <div class="goals g${trees.length}">${trees.map(t => {
+        const who = t.art === 'allo' ? t.info.misting : t.info.ferring;
+        const steps = t.status === 'trained' ? 3 : t.status === 'nascent' ? Math.min(3, (p.metalGoalMarks || {})[t.tree] || 0) : 0;
+        return `
+        <div class="card goal-card ${t.status}">
+          <div class="g-medal">${metalGlyph(t.metal, 'goal', t.art)}</div>
+          <div class="g-body">
+            <div class="g-head"><span class="g-name">${t.art === 'feru' ? 'Construir sua Mentemetal' : 'Treinar seu Poder'}</span><span class="st-tag ${t.status}">${STATUS_LABEL[t.status]}</span></div>
+            <div class="g-sub">${esc(t.tree)}${who ? ` · ${esc(who)}` : ''}</div>
+            <div class="g-track"><span>Marcos</span>${[0, 1, 2].map(i => `<i class="${i < steps ? 'on' : ''}"></i>`).join('<b></b>')}</div>
+            <div class="g-reward">${esc(goalReward(t))}</div>
+          </div>
+        </div>`;
+      }).join('')}
       </div>` : '';
-    // Estacas hemalúrgicas: três espaços para o jogador anotar (como os Ideais do Radiante)
-    const spikesHtml = scad ? `
-      <h2>Estacas Hemalúrgicas</h2>
-      <div class="oaths spikes" style="grid-template-columns:repeat(3, 1fr)">${[1, 2, 3].map(() => `
-        <div class="card oath spike"><i class="glyph sp" style="--src:url(${base}svg/Mistborn/Estaca.svg)"></i>
-          <div class="sp-f"><div class="field"><span>Metal</span><b></b></div><div class="field"><span>Poder</span><b></b></div><div class="field"><span>Local</span><b></b></div></div></div>`).join('')}
+    // Quadro "Objetivos" da pág. 2: Propósito, Obstáculo e os objetivos pessoais com os 3 marcos.
+    // Sempre sobra pelo menos uma linha em branco (com os losangos) para objetivos novos.
+    const myGoals = (p.goals || []).filter(g => (g.name || '').trim() || (g.reward || '').trim() || (g.marks || []).some(m => m.done));
+    const goalRow = g => `<div class="sg${g && g.done ? ' done' : ''}${g ? '' : ' blank'}">
+        <div class="sg-h"><span class="sg-n">${g ? esc(g.name || '—') : ''}</span><span class="sg-m">${[0, 1, 2].map(i => `<i class="${g && g.marks?.[i]?.done ? 'on' : ''}"></i>`).join('')}</span></div>
+        ${g && g.reward ? `<div class="sg-r">Recompensa: ${esc(g.reward)}</div>` : ''}</div>`;
+    const blankGoals = Math.max(1, 3 - myGoals.length);
+    const sideGoalsHtml = `<div class="card side sgoals" style="flex-grow:${(1 + Math.max(0, myGoals.length - 2) * .3 + (p.purpose || p.obstacle ? .25 : 0)).toFixed(2)}"><h2>Objetivos</h2>
+        ${p.purpose || p.obstacle ? `<div class="po">${p.purpose ? `<div><span>Propósito</span>${esc(p.purpose)}</div>` : ''}${p.obstacle ? `<div><span>Obstáculo</span>${esc(p.obstacle)}</div>` : ''}</div>` : ''}
+        ${myGoals.map(goalRow).join('')}${Array.from({ length: blankGoals }, () => goalRow(null)).join('')}
+        <div class="lines"></div></div>`;
+    // Estacas hemalúrgicas: as cravadas aparecem preenchidas; o resto fica para anotar (até 3)
+    const spikeEffect = sp => {
+      const info = CosData.HEMALURGY_SPIKES[sp.metal];
+      if (!info) return '';
+      if (info.attr) return `+1 ${{ forca: 'Força', intelecto: 'Intelecto', consciencia: 'Consciência', vontade: 'Vontade' }[info.attr]}`;
+      const pm = sp.power && CosData.getMetal(sp.power);
+      return pm ? `${info.art === 'allo' ? 'Alomancia' : 'Feruquemia'} de ${pm.name}` : '';
+    };
+    const spikeSlots = [0, 1, 2].map(i => hemo.spikes[i] || null);
+    const spikesHtml = scad || hemo.count ? `
+      <h2>Estacas Hemalúrgicas${hl ? ` <span class="h-stage">${hl === 3 ? `À beira de ceder a ${shard.name}` : SPIKE_STAGE[hl]} · Defesa Espiritual −${hemo.penalty}</span>` : ''}</h2>
+      <div class="oaths spikes" style="grid-template-columns:repeat(3, 1fr)">${spikeSlots.map(sp => {
+        const m = sp && CosData.getMetal(sp.metal);
+        return `
+        <div class="card oath spike${sp ? ' set' : ''}"><i class="glyph sp" style="--src:url(${base}svg/Mistborn/Estaca.svg)${m ? `;color:${metalInk(m.color)}` : ''}"></i>
+          <div class="sp-f"><div class="field"><span>Metal</span><b>${m ? esc(m.name) : ''}</b></div><div class="field"><span>Poder</span><b>${sp ? esc(spikeEffect(sp)) : ''}</b></div><div class="field"><span>Local</span><b>${sp ? esc(sp.place || '') : ''}</b></div></div></div>`;
+      }).join('')}
       </div>` : '';
     // Misto: Radiante que também é Metalnascido ganha a tabela na página 2
     const mixedMetalHtml = ctx.mode === 'radiant' && trees.length ? `<h2>Poderes Metálicos</h2>${metalTableHtml()}` : '';
     const oathsHtml = radiantCls ? `
-      <h2>Ideais</h2>
-      <div class="oaths">${ideals.map((i, n) => `
+      <h2>Ideais <span class="i-stage">${IDEAL_STAGE[il]}</span></h2>
+      <div class="oaths${il >= 3 ? ' bladed' : ''}">${ideals.map((i, n) => `
         <div class="card oath${i.on ? ' done' : ''}"><div class="n">${ROMAN[n]}</div>
-          ${oathTexts[n] ? `<div class="q">${esc(oathTexts[n])}</div>` : `<div class="q lines" style="height:${n === 3 ? 17 : 12}mm"></div>`}
+          ${oathTexts[n] ? `<div class="q">${esc(oathTexts[n])}</div>` : `<div class="q lines" style="height:${n >= 3 ? 17 : 12}mm"></div>`}
           <div class="st">${i.on ? 'Talento obtido' : i.level ? `Nível ${i.level} ou mais` : '—'}</div></div>`).join('')}
-      </div>` : '';
+      </div>${il >= 3 ? `<div class="blade-rest">${shardblade(base + theme.glyph)}</div>` : ''}` : '';
 
     // Espreno
     const deepBond = talents.some(s => s.cls === radiantCls && s.name === 'Vínculo Aprofundado');
@@ -413,9 +743,18 @@ const ThemedSheet = (() => {
       <div class="card spren"><h2>Expertises</h2><div class="lines" style="height:22mm"></div></div>`;
 
     const inv = stats.maxInvestiture > 0;
+    // Foco e Investidura: um quadrado por ponto para marcar o gasto (raramente passa de 10)
+    const boxes = (label, max, cls) => `
+    <div class="card res boxes${cls}"><div class="t">${label} <small>${max}</small></div>
+      <div class="sq">${'<i></i>'.repeat(Math.max(0, Math.min(max, 30)))}</div></div>`;
+    const crestShard = hl >= 2 ? `<div class="crest-shard s${hl} glyph" style="--src:url(${base}${shard.glyph})"></div>` : '';
+    const crestCracks = hl ? `${crestShard}<svg class="crest-cracks" viewBox="0 0 30 30">${crackPaths({ seed: seedBase + 'crest', level: hl, w: 30, h: 30, color: '#2a0505', glow: '#e04030', scale: 1.4 })}</svg>` : '';
+    const lightDeco = il == null ? '' : `${il >= 2 ? `<div class="crest-aura a${il}"></div>` : ''}`;
+    const sprenDeco = il >= 2 ? sprenRibbons(p.name || radiantCls, il) : '';
     const portrait = p.portrait
-      ? `<div class="crest photo" style="background-image:url('${p.portrait}')"><div class="badge"><div class="glyph" style="--src:url(${base}${theme.glyph})"></div></div></div>`
-      : `<div class="crest"><div class="glyph" style="--src:url(${base}${theme.glyph})"></div></div>`;
+      ? `${lightDeco}<div class="crest photo" style="background-image:url('${p.portrait}')"><div class="badge"><div class="glyph" style="--src:url(${base}${theme.glyph})"></div></div>${crestCracks}</div>`
+      : `${lightDeco}<div class="crest"><div class="glyph" style="--src:url(${base}${theme.glyph})"></div>${crestCracks}</div>`;
+    const crestWrap = `<div class="crest-wrap">${portrait}${sprenDeco}</div>`;
     const aT = trees.find(t => t.art === 'allo'), fT = trees.find(t => t.art === 'feru');
     const metalTitle = !isMetal ? ''
       : mbPath === 'Brumoso' && aT ? `Brumoso · ${aT.info.misting}`
@@ -435,13 +774,13 @@ const ThemedSheet = (() => {
   --ash:#6b625a; --paper:${theme.paper || '#faf6ee'}; --paper-2:#f1e9da; --ink:#1f1b17; --line:#d9cdb8; }
 ${CSS}
 </style></head>
-<body>
+<body class="hema-${hl}${il != null ? ` ideal-${il}` : ''}" style="--light:${lightK}">
 <div class="toolbar"><button onclick="window.print()">Salvar como PDF</button><span>Na janela de impressão, escolha “Salvar como PDF” e ative “Gráficos de plano de fundo”.</span></div>
 
 <section class="page" id="p1">
-  <div class="watermark wm-1 glyph" style="--src:url(${base}${theme.glyph})"></div>
+  <div class="watermark wm-1 glyph${hl >= 2 ? ` fade${hl}` : ''}" style="--src:url(${base}${theme.glyph})"></div>${hl >= 2 ? `<div class="watermark wm-shard s${hl} glyph" style="--src:url(${base}${shard.glyph});color:${shard.color}"></div>` : ''}${hemaLayer('p1')}
   <header class="header">
-    ${portrait}
+    ${crestWrap}
     <div>
       <div class="name">${esc(p.name || 'Sem Nome')}</div>
       <div class="sub">${esc(title)}</div>
@@ -449,6 +788,7 @@ ${CSS}
         <span class="chip">Ancestralidade <b>${RACE_LABEL[p.race] || 'Humano'}</b></span>
         <span class="chip">Nível <b>${p.level}</b></span>
         <span class="chip">Patamar <b>${tier}</b></span>
+        ${hl ? `<span class="chip hema">Estacas <b>${hemo.count}/3</b></span>` : ''}
         ${paths.length ? `<span class="chip">Trilhas <b>${esc(paths.join(', '))}</b></span>` : ''}
       </div>
     </div>
@@ -461,15 +801,15 @@ ${CSS}
        ['consciencia', 'CON', 'presenca', 'PRE', def.spiritual, 'Espiritual', 'flame']].map(([k1, l1, k2, l2, d, dn, ic]) => `
     <div class="card def">
       <div class="attr"><div class="v">${a[k1]}</div><div class="k">${l1}</div></div>
-      <div class="defi ${ic}"><i class="glyph" style="--src:url(${base}svg/icones/${ic}.svg)"></i><b>${d}</b><small>${dn}</small></div>
+      <div class="defi ${ic}"><i class="glyph" style="--src:url(${base}svg/icones/${ic}.svg)"></i><b>${d}</b><small>${dn}</small>${ic === 'flame' && hemo.penalty ? `<em class="pen" title="Estacas hemalúrgicas">−${hemo.penalty}</em>${hemo.disoriented ? '<em class="diso">Desorientado</em>' : ''}` : ''}</div>
       <div class="attr"><div class="v">${a[k2]}</div><div class="k">${l2}</div></div>
     </div>`).join('')}
   </div>
 
   <div class="resources${inv ? '' : ' no-inv'}">
     <div class="card res"><div class="t">Vida</div><div class="nums"><div class="cur"></div><div class="max">/ ${stats.maxHealth}</div></div></div>
-    <div class="card res"><div class="t">Foco</div><div class="nums"><div class="cur"></div><div class="max">/ ${stats.focoMaxCanone != null ? stats.focoMaxCanone : stats.maxFocus}</div></div></div>
-    ${inv ? `<div class="card res invest"><div class="t">Investidura</div><div class="nums"><div class="cur"></div><div class="max">/ ${stats.maxInvestiture}</div></div></div>` : ''}
+    ${boxes('Foco', stats.focoMaxCanone != null ? stats.focoMaxCanone : stats.maxFocus, '')}
+    ${inv ? boxes('Investidura', stats.maxInvestiture, ' invest') : ''}
     <div class="card derived">
       <div><span>Movimento</span><b>${esc(stats.movement)}</b></div>
       <div><span>Sentidos</span><b>${esc(stats.senses)}</b></div>
@@ -509,12 +849,12 @@ ${CSS}
 </section>
 
 <section class="page p2" id="p2">
-  <div class="watermark wm-2 glyph" style="--src:url(${base}${theme.glyph})"></div>
+  <div class="watermark wm-2 glyph" style="--src:url(${base}${theme.glyph})"></div>${hemaLayer('p2')}${hl >= 2 ? `<div class="watermark wm-spike glyph" style="--src:url(${base}svg/Mistborn/Estaca.svg)"></div>` : ''}${il >= 3 ? `<div class="wm-blade">${shardblade('')}</div>` : ''}
   ${oathsHtml}${goalsHtml}${spikesHtml}${mixedMetalHtml}
   <div class="body p2body">
     <div class="card detail"><h2>Habilidades em Detalhe</h2><div class="flow" id="flow-main"></div></div>
     <div>
-      <div class="card side"><h2>Objetivos</h2><div class="lines" style="height:28mm"></div></div>
+      ${sideGoalsHtml}
       <div class="card side"><h2>Conexões</h2><div class="lines" style="height:28mm"></div></div>
       ${scad ? `<div class="card side"><h2>Dinheiro</h2><div class="lines" style="height:17mm"></div></div>` : `
       <div class="card side"><h2>Esferas</h2>
@@ -529,9 +869,11 @@ ${CSS}
   <div class="foot"><span>Cosmere Builder · ficha não oficial</span><span class="pg">${esc(footer)}</span></div>
 </section>
 
+${statsPageHtml(state, theme, base, radiantCls, trees, footer, hemaLayer('stats'))}
+
 <template id="cont-page">
   <section class="page cont">
-    <div class="watermark wm-1 glyph" style="--src:url(${base}${theme.glyph})"></div>
+    <div class="watermark wm-1 glyph" style="--src:url(${base}${theme.glyph})"></div>${hemaLayer('cont')}
     <h2>Habilidades em Detalhe (continuação)</h2>
     <div class="flow cont-flow"></div>
     <div class="foot"><span>Cosmere Builder · ficha não oficial</span><span class="pg">${esc(footer)}</span></div>
@@ -700,7 +1042,7 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
   background: var(--paper); border-radius: 1.6mm; padding: .5mm 1mm .3mm; }
 .defi.shield b { background: none; top: 5.4mm; }
 .defi.flame b { top: 9.2mm; font-size: 12pt; padding: .3mm .8mm .2mm; }
-.defi.eye b { top: 6.4mm; background: none; }
+.defi.eye b { top: 6.5mm; font-size: 11pt; background: none; padding: .3mm .5mm; }
 .defi small { position: absolute; left: -2mm; right: -2mm; top: 17.6mm; font: 600 5.6pt 'Cinzel', serif; letter-spacing: .06em; text-transform: uppercase; color: var(--order-ink); }
 .bottom { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin-top: 2.5mm; }
 .bottom.radiant { grid-template-columns: 1.6fr 1fr; }
@@ -718,6 +1060,59 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .res .nums { display: flex; justify-content: center; align-items: baseline; gap: 1.5mm; margin-top: 1mm; }
 .res .cur { width: 13mm; height: 8mm; border-bottom: 1.4px solid var(--ink); }
 .res .max { font: 700 12pt 'Cinzel', serif; color: var(--ash); }
+.res .t small { font: 700 7pt 'Cinzel', serif; color: var(--ash); letter-spacing: 0; margin-left: .8mm; }
+.res.boxes { padding: 2mm 2.2mm; }
+.res .sq { display: grid; grid-template-columns: repeat(5, 3.9mm); gap: 1mm; justify-content: center; margin-top: 1.2mm; }
+.res .sq i { height: 3.9mm; border: 1.1px solid var(--order); border-radius: .7mm; background: #fff; }
+.res.invest .sq i { transform: rotate(45deg) scale(.78); border-radius: .4mm; }
+/* ---- Hemalurgia: a ficha se deteriora com as estacas ---- */
+.hema-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: multiply; }
+.hema-1 .page::before { background: linear-gradient(180deg, var(--order-2), var(--order) 45%, #3a0808); }
+.hema-2 .page::before, .hema-3 .page::before { background: linear-gradient(180deg, #8b1a1a, #4a0b0b 50%, #1a0303); }
+.hema-2 .page { box-shadow: inset 0 0 22mm rgba(90,20,10,.14), 0 6px 30px rgba(0,0,0,.4); }
+.hema-3 .page { box-shadow: inset 0 0 30mm rgba(90,14,8,.26), 0 6px 30px rgba(0,0,0,.4); }
+.hema-1 .card, .hema-2 .card { background: rgba(255,253,251,.86); }
+.hema-3 .card { background: rgba(255,250,247,.8); }
+.wm-spike { width: 40mm; height: 120mm; right: 6mm; top: 30mm; transform: rotate(18deg); opacity: .07; color: #6a0f0f; }
+.hema-3 .wm-spike { opacity: .11; }
+.crest-shard { position: absolute; inset: 12%; color: #ffd9cf; pointer-events: none; filter: drop-shadow(0 0 .8mm rgba(255,60,40,.55)); }
+.crest-shard.s2 { opacity: .3; }
+.crest-shard.s3 { opacity: 1; color: #fff3ee; }
+.crest.photo .crest-shard { color: #fff0ea; }
+.hema-2 .crest > .glyph { opacity: .75; }
+.hema-3 .crest > .glyph { opacity: .18; }
+.wm-1.fade2 { opacity: .035; }
+.wm-1.fade3 { opacity: 0; }
+.wm-shard { width: 120mm; height: 120mm; left: 50%; top: 95mm; transform: translateX(-50%); }
+.wm-shard.s2 { opacity: .05; }
+.wm-shard.s3 { opacity: .085; }
+.crest-cracks { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; pointer-events: none; }
+.chip.hema { background: #f3dcd6; border-color: #c98b80; }
+.chip.hema b { color: #7a1414; }
+.h-stage { font: 600 6.5pt 'Inter', sans-serif; letter-spacing: 0; text-transform: none; color: #8b1a1a; order: 2; white-space: nowrap; }
+.defi .pen { position: absolute; right: -2.6mm; top: .4mm; font: 800 6.5pt/1 'Inter', sans-serif; font-style: normal; color: #fff;
+  background: #8b1a1a; border-radius: 1.4mm; padding: .5mm .8mm; }
+.defi .diso { position: absolute; left: -4mm; right: -4mm; top: 20.4mm; font: 700 5pt 'Inter', sans-serif; font-style: normal; color: #8b1a1a; text-transform: uppercase; letter-spacing: .04em; }
+.spike.set { border-color: #b46a5e; background: linear-gradient(160deg, rgba(255,255,255,.6), rgba(236,205,196,.55)); }
+.spike.set .sp { filter: drop-shadow(0 0 1.2mm rgba(160,30,20,.45)); }
+.spike.set .field b { font-weight: 600; color: var(--ink); }
+.page.stats { display: flex; flex-direction: column; }
+.st-sub { margin: -1mm 0 3mm; font: 600 7.5pt 'Cinzel', serif; letter-spacing: .1em; text-transform: uppercase; color: var(--ash); }
+.radars { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; margin-bottom: 4mm; }
+.radars .card { padding: 1mm 2mm; }
+.radar { width: 100%; display: block; overflow: visible; }
+.radar .rt { font: 700 3.4px 'Cinzel', serif; letter-spacing: .3px; text-transform: uppercase; fill: var(--order-ink); }
+.radar .rg { fill: none; stroke: var(--line); stroke-width: .25; }
+.radar .rl { font: 700 2.7px 'Cinzel', serif; fill: var(--ink); }
+.radar .rv { font: 600 2.3px 'Inter', sans-serif; fill: var(--ash); }
+.map { flex: 1; position: relative; padding: 0; display: grid; place-items: center; overflow: hidden; }
+.mandala { width: 100%; height: 100%; display: block; }
+.mandala .ring { fill: none; stroke: var(--line); stroke-width: .3; }
+.mandala .off { stroke: #ddd3c4; stroke-width: .3; }
+.mandala .nd { fill: #fff; stroke: #b3a99c; stroke-width: .3; }
+.mandala .ml { font: 700 3px 'Cinzel', serif; }
+.mandala .mv { font: 600 2.5px 'Inter', sans-serif; fill: var(--ash); }
+.map-center { position: absolute; left: 50%; top: 50%; width: 13mm; height: 13mm; transform: translate(-50%, -50%); color: var(--order); opacity: .75; }
 .res.invest { background: linear-gradient(160deg, #fff, var(--order-soft)); border-color: var(--order); }
 .derived { display: grid; grid-template-columns: 1fr 1fr; gap: .6mm 3mm; font-size: 7.8pt; padding: 2.2mm 3mm; }
 .derived div { display: flex; justify-content: space-between; gap: 1.5mm; white-space: nowrap; border-bottom: 1px dotted var(--line); }
@@ -782,6 +1177,19 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .p2 .side { margin: 0; flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .p2 .side.big { flex-grow: 1.4; }
 .p2 .side .lines { flex: 1; height: auto !important; min-height: 0; }
+.p2 .side.sgoals { flex-shrink: 0; flex-basis: auto; }
+.sgoals .po { font: 7pt/1.3 'Inter', sans-serif; color: var(--ink); margin-bottom: 1mm; }
+.sgoals .po div + div { margin-top: .6mm; }
+.sgoals .po span { font: 700 5.8pt 'Cinzel', serif; letter-spacing: .08em; text-transform: uppercase; color: var(--order-ink); margin-right: 1.5mm; }
+.sg { border-bottom: 1px solid var(--line); padding: 1.1mm 0 1mm; flex-shrink: 0; }
+.sg-h { display: flex; align-items: center; gap: 2mm; min-height: 3.4mm; }
+.sg-n { flex: 1; font: 600 7.4pt/1.25 'Inter', sans-serif; color: var(--ink); }
+.sg-m { display: flex; gap: 1.9mm; padding-right: .6mm; }
+.sg-m i { width: 2.3mm; height: 2.3mm; transform: rotate(45deg); border: 1px solid var(--order); border-radius: .3mm; }
+.sg-m i.on { background: var(--order); }
+.sg-r { font: italic 6.4pt/1.3 'Inter', sans-serif; color: var(--ash); margin-top: .4mm; }
+.sg.done .sg-n::after { content: ' · concluído'; font: italic 400 6.2pt 'Inter', sans-serif; color: var(--order-ink); }
+.sg.blank { padding-top: 2.4mm; }
 .detail { padding: 2.5mm 3.5mm; display: flex; flex-direction: column; min-height: 0; }
 .detail .flow { flex: 1; min-height: 0; overflow: hidden; }
 /* ---- Metais (Mistborn) ---- */
@@ -836,7 +1244,32 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .coin.locked { opacity: .45; }
 .coin.nascent .mg { border-style: dashed; }
 .coin.more { width: 6.5mm; height: 6.5mm; border: 1px solid var(--order); font: 700 6.5pt 'Cinzel', serif; color: var(--order); }
-.oaths.goals .oath { min-height: 0; }
+.goals { display: grid; grid-template-columns: 1fr; gap: 2.5mm; margin-bottom: 4mm; }
+.goals.g2, .goals.g3, .goals.g4 { grid-template-columns: 1fr 1fr; }
+.goal-card { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 4mm; align-items: center; padding: 3mm 4mm 3mm 3mm; overflow: hidden;
+  background: linear-gradient(100deg, var(--order-soft) 0, #fff 34%, #fff 70%, var(--order-soft)); }
+.goal-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1.4mm; background: var(--order); }
+.goal-card.nascent::before { background: repeating-linear-gradient(180deg, var(--order) 0 2mm, transparent 2mm 3.4mm); }
+.goal-card.locked { opacity: .6; } .goal-card.locked::before { background: var(--ash); }
+.goal-card .g-medal { position: relative; display: grid; place-items: center; width: 21mm; height: 21mm; margin-left: 1.5mm; border-radius: 50%;
+  background: radial-gradient(circle, transparent 58%, var(--order-soft) 59%, var(--order-soft) 66%, transparent 67%); }
+.goal-card .g-medal::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 1px dashed var(--order); opacity: .5; }
+.goal-card.trained .g-medal::after { border-style: solid; opacity: .9; }
+.goal-card .mg.goal { width: 15mm; height: 15mm; margin: 0; }
+.g2 .goal-card .g-medal, .g3 .goal-card .g-medal, .g4 .goal-card .g-medal { width: 17mm; height: 17mm; }
+.g2 .goal-card .mg.goal, .g3 .goal-card .mg.goal, .g4 .goal-card .mg.goal { width: 12mm; height: 12mm; }
+.g-body { min-width: 0; }
+.g-head { display: flex; align-items: center; justify-content: space-between; gap: 2mm; }
+.g-name { font: 700 10.5pt 'Cinzel', serif; color: var(--order-ink); letter-spacing: .02em; }
+.g2 .g-name, .g3 .g-name, .g4 .g-name { font-size: 8.6pt; }
+.g-sub { font: italic 7.4pt 'Inter', sans-serif; color: var(--ash); margin-top: .4mm; }
+.g-track { display: flex; align-items: center; margin-top: 2mm; font: 600 6pt 'Cinzel', serif; letter-spacing: .1em; text-transform: uppercase; color: var(--ash); }
+.g-track span { margin-right: 2.5mm; }
+.g-track i { width: 3.6mm; height: 3.6mm; transform: rotate(45deg); border: 1.2px solid var(--order); background: #fff; flex: none; }
+.g-track i.on { background: var(--order); box-shadow: 0 0 0 .6mm var(--order-soft); }
+.g-track b { width: 9mm; height: 0; border-top: 1px dashed var(--order); opacity: .6; margin: 0 1mm; }
+.g2 .g-track b, .g3 .g-track b, .g4 .g-track b { width: 5mm; }
+.g-reward { margin-top: 1.8mm; padding-top: 1.4mm; border-top: 1px solid var(--line); font-size: 7.1pt; line-height: 1.3; color: var(--ink); }
 .side { padding: 2.5mm 3mm; margin-bottom: 3mm; }
 .side:last-child { margin-bottom: 0; }
 .cont .cont-flow { height: 262mm; }
@@ -850,6 +1283,56 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .sphere i { width: 3.2mm; height: 3.2mm; border-radius: 50%; display: inline-block; }
 .toolbar { position: sticky; top: 0; z-index: 5; display: flex; gap: 12px; align-items: center; padding: 10px 14px; background: #1f1b17; color: #d9cdb8; font: 13px 'Inter'; }
 .toolbar button { font: 600 13px 'Inter'; padding: 8px 14px; border-radius: 8px; border: 0; background: var(--order); color: #fff; cursor: pointer; }
+/* ---- Ideais: Luz das Tempestades (0 = esfera apagada … 5 = Radiante pleno) ---- */
+.header { position: relative; }
+.crest-wrap { position: relative; width: 30mm; height: 30mm; }
+.crest-aura { position: absolute; inset: -7mm; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, var(--order-2) 0, transparent 68%); opacity: calc(var(--a) * var(--light)); }
+.crest-aura.a2 { --a: .32; } .crest-aura.a3 { --a: .5; } .crest-aura.a4 { --a: .7; }
+.rays { position: absolute; left: 50%; top: 50%; width: 70mm; height: 70mm; transform: translate(-50%, -50%); pointer-events: none; opacity: calc(.75 * var(--light)); }
+.spren-rb { position: absolute; inset: -5mm; width: 40mm; height: 40mm; overflow: visible; pointer-events: none; opacity: calc(.55 * var(--light)); }
+.spren-rb.vivid { opacity: calc(1 * var(--light)); }
+.spren-rb path { fill: none; stroke-linecap: round; }
+.spren-rb .rb { stroke: var(--order-2); }
+.spren-rb .rb-glow { stroke: var(--order-2); stroke-width: 1.6; stroke-opacity: .18; }
+.spren-rb:not(.vivid) .rb { stroke-dasharray: .8 1.2; }
+.spren-rb .rb-tip { fill: #fff; stroke: var(--order-2); stroke-width: .3; }
+.spren-rb.vivid .rb { filter: drop-shadow(0 0 .6px var(--order-2)); }
+.ideal-0 .crest { background: radial-gradient(circle at 35% 30%, #b9bcc0, #7d8186 55%, #4b4e53); }
+.ideal-0 .crest > .glyph, .ideal-0 .crest .badge .glyph { opacity: .5; }
+.ideal-0 .crest.photo { filter: grayscale(.85) brightness(.92); }
+.ideal-1 .crest { box-shadow: 0 0 0 1.2mm var(--paper), 0 0 0 1.6mm var(--order), inset 0 0 3mm rgba(255,255,255,.35); }
+.ideal-1 .crest.photo { filter: grayscale(.4); }
+.ideal-1 .crest > .glyph { opacity: .78; }
+.ideal-2 .ideal.on, .ideal-3 .ideal.on, .ideal-4 .ideal.on { box-shadow: 0 0 2.2mm var(--order-2); }
+.ideal-3 .crest > .glyph, .ideal-4 .crest > .glyph { filter: drop-shadow(0 0 1.2mm #fff); }
+.blade { width: 100%; height: 100%; display: block; overflow: visible; }
+.blade .bl-body { fill: url(#bl-sheen); stroke: var(--order); stroke-width: .9; }
+.blade .bl-flare { fill: var(--order-2); stroke: var(--order); stroke-width: .7; }
+.blade .bl-fuller { fill: none; stroke: var(--order); stroke-width: .7; opacity: .45; }
+.blade .bl-guard { fill: var(--order); stroke: var(--order-ink); stroke-width: .6; }
+.blade .bl-knot { fill: var(--order-2); stroke: var(--order-ink); stroke-width: .8; }
+.blade .bl-grip { fill: var(--order-ink); }
+.blade .bl-wrap { stroke: var(--order-2); stroke-width: 1.4; opacity: .7; }
+.blade .bl-pommel { fill: var(--order); stroke: var(--order-ink); stroke-width: .6; }
+.blade .bl-gem { fill: #fff; opacity: .85; }
+.blade .bl-sigil { width: 100%; height: 100%; color: var(--order); opacity: .85; }
+.ideal-4 .blade { filter: drop-shadow(0 0 1.4px var(--order-2)); }
+/* A espada fica deitada logo abaixo dos cartões dos Ideais, como se os juramentos repousassem sobre ela */
+.oaths.bladed { margin-bottom: 1mm; }
+.blade-rest { height: 11mm; margin: -.5mm 6mm 2.5mm; }
+.wm-blade { position: absolute; width: 250mm; height: 18mm; right: -62mm; top: 150mm; transform: rotate(-58deg); opacity: .06; pointer-events: none; }
+.i-stage { font: 600 6.5pt 'Inter', sans-serif; letter-spacing: 0; text-transform: none; color: var(--order); order: 2; white-space: nowrap; }
+.plate-frame { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.plate-frame .pl path { fill: var(--order); stroke: var(--order-ink); stroke-width: .35; }
+.plate-frame .pl .pl-2 { fill: var(--order-2); opacity: .85; }
+.plate-frame .pl .pl-3 { fill: var(--order-soft); }
+.plate-frame .seam { fill: none; stroke: var(--order); stroke-width: .45; stroke-dasharray: 14 1.2 2 1.2; opacity: .7; }
+.plate-frame .rv { fill: var(--order-soft); stroke: var(--order-ink); stroke-width: .2; }
+.plate-frame.p4 { opacity: calc(.55 * var(--light)); }
+.plate-frame.p5 { opacity: calc(.85 * var(--light)); filter: drop-shadow(0 0 1.2mm var(--order-2)); }
+.light-wash { position: absolute; inset: 0; pointer-events: none; opacity: var(--light);
+  background: radial-gradient(ellipse 110mm 90mm at 26mm 24mm, color-mix(in srgb, var(--order-2) 16%, transparent), transparent 70%); }
 `;
 
   // ---- ABRIR ----
@@ -866,10 +1349,14 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
       const stats = _getDerivedStats();
       const oaths = await loadOaths();
       const cls = state.profile.radiantClass;
-      const { mode, theme } = themeFor(state);
+      const picked = themeFor(state);
+      const mode = picked.mode;
+      const hLevel = Math.min((state.hemalurgy && state.hemalurgy.count) || 0, 3);
+      const il = mode === 'radiant' ? idealLevel(state) : null;
+      const theme = corruptTheme(infuseTheme(picked.theme, il), hLevel);
       const oath = cls ? oaths.find(o => normCls(o.cls) === normCls(cls)) : null;
       const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
-      const html = buildHtml({ state, stats, theme, mode, oath, base, autoPrint: opts.autoPrint });
+      const html = buildHtml({ state, stats, theme, mode, oath, base, il, autoPrint: opts.autoPrint });
       win.document.open();
       win.document.write(html);
       win.document.close();
@@ -879,5 +1366,5 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
     }
   }
 
-  return { init, open, THEMES };
+  return { init, open, THEMES, crackPaths };
 })();
