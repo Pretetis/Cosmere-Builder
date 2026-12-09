@@ -1,0 +1,17 @@
+{
+  "name": "Cosmere RPG — Árvore de Habilidades",
+  "short_name": "Cosmere Builder",
+  "description": "Monte personagens do Cosmere RPG: atributos, perícias e árvores de talentos em 3D (projeto não oficial).",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0b10",
+  "theme_color": "#0a0b10",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Cosmere RPG — Árvore de Habilidades</title>
   <link rel="stylesheet" href="css/style.css">
+  <!-- Instalável e offline (PWA) -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0a0b10">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Cosmere Builder">
 </head>
 <body>
 
@@ -245,8 +252,8 @@
       </div>
 
       <!-- Level -->
-      <div class="sidebar-section">
-        <h2>Nível</h2>
+      <div class="sidebar-section" id="level-section">
+        <h2>Nível <span class="test-mode-badge">Modo teste</span></h2>
         <div class="level-row">
           <div class="level-display" id="level-val">1</div>
           <div>
@@ -258,6 +265,9 @@
           </div>
         </div>
         <div class="points-bar" id="points-bar"></div>
+        <label class="test-mode-toggle" title="Para testar builds: deixa subir de nível sem gastar os pontos antes. Fica só neste navegador.">
+          <input type="checkbox" id="test-mode"> Modo teste <small>(subir sem gastar os pontos)</small>
+        </label>
       </div>
 
       <!-- Attributes -->
@@ -299,6 +309,15 @@
       <div class="sidebar-section" id="spikes-section" style="display:none">
         <h2>Estacas Hemalúrgicas</h2>
         <div id="spikes-select"></div>
+      </div>
+
+      <!-- Planejamento: talentos marcados para depois (js/planner.js) -->
+      <div class="sidebar-section sidebar-section--collapsible collapsed" id="plan-section">
+        <h2 class="collapsible-header" id="plan-toggle">
+          <span>Planejamento <span class="goals-count" id="plan-count"></span></span>
+          <span class="collapse-arrow">&#9660;</span>
+        </h2>
+        <div id="plan-list" class="collapsible-body"></div>
       </div>
 
       <!-- Objetivos e Marcos (combinados com o Mestre) -->
@@ -347,6 +366,23 @@
     <!-- 3D Viewport -->
     <div id="viewport">
       <div class="class-tabs" id="class-tabs"></div>
+      <!-- Busca de talentos (js/search.js) -->
+      <div id="skill-search" class="skill-search">
+        <input type="search" id="skill-search-input" placeholder="Buscar talento…" autocomplete="off" aria-label="Buscar talento">
+        <ul id="skill-search-results" class="skill-search-results"></ul>
+      </div>
+      <!-- Ferramentas da árvore: buscar, desfazer, refazer -->
+      <div class="viewport-tools">
+        <button id="btn-search" class="viewport-tool-btn" title="Buscar talento (/ ou Ctrl+K)" aria-label="Buscar talento">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        </button>
+        <button id="btn-undo" class="viewport-tool-btn" title="Desfazer (Ctrl+Z)" aria-label="Desfazer" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"></path><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path></svg>
+        </button>
+        <button id="btn-redo" class="viewport-tool-btn" title="Refazer (Ctrl+Y)" aria-label="Refazer" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"></path><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"></path></svg>
+        </button>
+      </div>
       <button id="btn-viewport-settings" class="viewport-settings-btn" title="Configurações da Visualização">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"></circle>
@@ -374,7 +410,17 @@
   <script src="js/hemalurgy.js"></script>
   <script src="js/goals.js"></script>
   <script src="js/metal-table.js"></script>
+  <script src="js/history.js"></script>
+  <script src="js/search.js"></script>
+  <script src="js/planner.js"></script>
+  <script src="js/compare.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    // Offline: guarda o site no aparelho (sw.js). Só em http(s), nunca em file://
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
 
 </body>
 </html>

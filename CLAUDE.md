@@ -12,7 +12,7 @@ Rules:
 ## Notas para o Claude
 
 - Sempre rodar com servidor HTTP local — nunca abrir `index.html` diretamente
-- Os módulos JS são carregados em ordem no HTML: `data.js` → `renderer.js` → `saves.js` → `export.js` → `themed-sheet.js` → `activation-icons.js` → `pdf-extractor.js` → `hemalurgy.js` → `goals.js` → `metal-table.js` → `app.js`
+- Os módulos JS são carregados em ordem no HTML: `data.js` → `renderer.js` → `saves.js` → `export.js` → `themed-sheet.js` → `activation-icons.js` → `pdf-extractor.js` → `hemalurgy.js` → `goals.js` → `metal-table.js` → `history.js` → `search.js` → `planner.js` → `compare.js` → `app.js`
 - Rodar os testes (`npm test`) depois de mexer na lógica; ao criar algo novo de peso, acrescentar um teste em `tests/`
 - Ao modificar dados de jogo, atualizar os arquivos JSON em `data/` e, se necessário, a estrutura em `CosData`
 - Não introduzir bundler (webpack/vite) sem alinhamento — o projeto é intencionalmente sem build step
@@ -73,6 +73,14 @@ python -m http.server 8081
    - **`Goals`** (`js/goals.js`) — seção "Objetivos e Marcos" (`render`, `normalize`, `metalGoals`)
    - **`MetalTable`** (`js/metal-table.js`) — Tabela Metálica (`show`/`hide`)
    - Para mexer nelas, editar o arquivo do submódulo; o `app.js` só chama `Hemalurgy.renderSection()`, `Goals.render()` e `MetalTable.show()`
+
+5. **Ferramentas de uso** (também submódulos com `init(ctx)`):
+   - **`History`** (`js/history.js`) — desfazer/refazer (botões na árvore, Ctrl+Z / Ctrl+Y). `renderSidebar()` termina com `History.record()`, que guarda uma foto (`historySnapshot`: o save sem retrato e sem a aba aberta) quando algo mudou; `restoreSnapshot` volta a foto mantendo a aba. Carregar save, personagem novo e o fim da criação chamam `History.reset()`.
+   - **`SkillSearch`** (`js/search.js`) — busca de talentos (lupa, `/` ou Ctrl+K), sem acento, em pt e en. Candidatos = árvores visíveis do personagem (`searchCandidates`/`tabForSkill` no app); escolher chama `goToSkill`, que troca de aba se preciso e usa `SkillRenderer.focusSkill(id)` (câmera até o nó + anel que pulsa; na visão "Todas" usa a posição do nó no mundo).
+   - **`Planner`** (`js/planner.js`) — seção "Planejamento": `profile.planned = [id]` (vai no save). Botão "Planejar" no modal do talento. Mostra o caminho de pré-requisitos que falta, o custo em talentos, o nível em que haverá pontos (`levelFor`, conta só pontos de talento e requisito de nível) e o que mais falta (perícias etc., fica só a maior exigência de cada uma). Comprado sai do plano. Na árvore, anel tracejado (`SkillRenderer.setMarked`).
+   - **`Compare`** (`js/compare.js`) — botão "Comparar" em cada save: personagem aberto × save (resumo, atributos, Defesas base, perícias, talentos só de um / em comum).
+   - **Modo teste** (no `app.js`): caixa na seção Nível; com ela, `lvl-up` não exige gastar os pontos. Fica em `localStorage['cosmere_test_mode']`, não no save.
+   - **Offline/instalável**: `manifest.webmanifest`, ícones em `assets/icons/` e `sw.js` (rede primeiro para os arquivos do site, CDN guardada na primeira vez). Ao acrescentar um arquivo JS/JSON essencial, incluí-lo em `CORE` no `sw.js` e subir `CACHE_VERSION`.
 
 ### Cenários (Stormlight / Mistborn / Misto)
 
@@ -202,6 +210,8 @@ npm test                            # Playwright (Chromium headless)
 ```
 
 - `tests/smoke.spec.js`: abertura sem erros, celular (375×812), seção Objetivos recolhida, estacas (efeitos, lugar na árvore, zoom não muda o tamanho), ficha pdf-lib, Ficha Temática, Tabela Metálica → cravar estaca → marcos, backup de todos e lembrete.
+- `tests/features.spec.js`: modo teste, desfazer/refazer, busca, planejamento (inclui o botão do modal), comparação e o service worker.
+- Um navegador por vez (`workers: 1`) e service worker bloqueado (`serviceWorkers: 'block'`), exceto no teste do offline: o WebGL por software e o cache do SW deixam a suíte lenta e instável em paralelo.
 - `tests/helpers.js`: `openApp` (localStorage limpo, espera `SavesManager.isReady()`), `loadCharacter(page, 'brumoso' | 'novo' | 'radiante')` com personagens **sintéticos** (não usar personagens prontos de aventuras publicadas) e `captureDownload`.
 - `tests/server.py`: servidor estático com fila de conexões maior (o `http.server` padrão recusa conexões no Windows quando o site pede muitos SVGs de uma vez). Porta 8099.
 - CI: `.github/workflows/testes.yml` roda `npm test` em todo PR e em push na `main`; o relatório sobe como artefato quando falha.
@@ -225,6 +235,7 @@ npm test                            # Playwright (Chromium headless)
 - [x] Cenários Cosmere / Mistborn / Misto na criação do personagem (ampliável depois)
 - [x] Mistborn Handbook: especializações novas, Kandra, Sangue-Koloss, caminhos Metalnascidos e 34 árvores de Artes Metálicas
 - [x] Tabela Metálica (escolha de caminho e metais) e estilo 3D próprio do Mistborn
+- [x] Desfazer/refazer, busca de talentos, planejamento, comparação de personagens, modo teste e uso offline (PWA)
 - [x] Tela inicial (escolha de cenário + carregar/importar) acessível pelo botão de casa; arte das ancestralidades nos cards e no retrato padrão (`assets/thumbs/*.jpg`, geradas dos PNGs de `assets/`)
 
 
