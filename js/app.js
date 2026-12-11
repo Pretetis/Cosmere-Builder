@@ -154,8 +154,10 @@ const App = (() => {
       pulverizadorCanone: null, // true = segue o Cânone, false = não segue, null = não perguntado
       rompeCeuCanone: null,     // true = segue o Cânone, false = não segue, null = não perguntado
       purpose: '', obstacle: '', // Propósito e Obstáculo (cap. 8)
+      equipment: '', // Equipamento: texto livre, um item por linha
       goals: [],                // objetivos pessoais: [{ id, name, reward, done, marks: [{ done, note }] x3 }]
       metalGoalMarks: {},       // marcos dos objetivos Metalnascidos, por árvore de Arte
+      planned: [],              // talentos planejados para depois (js/planner.js)
     },
     attributes: {
       forca: 0, velocidade: 0, intelecto: 0,
@@ -1187,6 +1189,7 @@ const App = (() => {
 
         <div class="modal-footer">
           ${actionHtml}
+          ${!isUnlocked && !isPower ? `<button class="modal-plan-btn${Planner.isPlanned(skill.id) ? ' on' : ''}" id="modal-plan">${Planner.isPlanned(skill.id) ? '★ No plano — tirar' : '☆ Planejar'}</button>` : ''}
         </div>
       </div>
     `;
@@ -1206,6 +1209,13 @@ const App = (() => {
       updateBookPdfUI();
       if (ok) { hideSkillModal(); showSkillModal(skill); }
       else translateBtn.disabled = false;
+    });
+
+    document.getElementById('modal-plan')?.addEventListener('click', () => {
+      const added = Planner.toggle(skill.id);
+      notify(added ? `${skill.name} entrou no plano.` : `${skill.name} saiu do plano.`);
+      hideSkillModal();
+      showSkillModal(skill);
     });
 
     const actionBtn = document.getElementById('modal-action');
@@ -1252,6 +1262,7 @@ const App = (() => {
     Hemalurgy.updateLook();
     renderSettingBadge();
     renderTalents();
+    Planner.render();
     renderPortrait();
     // Update race display label in sidebar
     const raceLabel = document.getElementById('char-race-display');
@@ -1265,6 +1276,8 @@ const App = (() => {
     if (nameInput && nameInput.value !== state.profile.name) {
       nameInput.value = state.profile.name;
     }
+    renderTestMode();
+    History.record();
   }
 
   // ---- RENDER TALENTS ----
@@ -2942,11 +2955,12 @@ const App = (() => {
     };
   }
 
-  function applySaveData(data) {
+  // Copia os campos de um save para o estado (usado ao carregar e no desfazer)
+  function loadStateFields(data) {
     // Saves antigos não têm cenário: são do Cosmere (Stormlight)
     state.profile = { ...state.profile, radiantClassLocked: false, ancestryClass: null,
       setting: 'stormlight', era: 'livre', kandraBlessing: null, metalborn: null, spikes: [],
-      purpose: '', obstacle: '', goals: [], metalGoalMarks: {}, ...data.profile };
+      purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {}, planned: [], ...data.profile };
     state.attributes = { ...state.attributes, ...data.attributes };
     state.pericias = { ...state.pericias, ...data.pericias };
     state.radiantPericias = { ...state.radiantPericias, ...data.radiantPericias };
@@ -2963,6 +2977,37 @@ const App = (() => {
     if (mb && RENAMED[mb.path]) mb.path = RENAMED[mb.path];
     if (RENAMED[state.profile.ancestryClass]) state.profile.ancestryClass = RENAMED[state.profile.ancestryClass];
     if (RENAMED[state.activeClass]) state.activeClass = RENAMED[state.activeClass];
+  }
+
+  // Abas que existem para o personagem atual
+  function validTabs() {
+    const tabs = ['_all', ...CosData.CLASSES, ...getAdditionalTreeClasses()];
+    if (getMetalbornTab()) tabs.push(getMetalbornTab());
+    if (CosData.hasStormlight() && state.profile.radiantClass && state.profile.level >= 2) tabs.push(state.profile.radiantClass);
+    return tabs;
+  }
+
+  // ---- DESFAZER / REFAZER (js/history.js) ----
+  // A foto não leva o retrato (pesado) nem a aba aberta (trocar de aba não é um passo)
+  function historySnapshot() {
+    const data = buildCurrentSaveData();
+    const { portrait, ...profile } = data.profile;
+    return { ...data, profile, activeClass: undefined };
+  }
+
+  function restoreSnapshot(data) {
+    const tab = state.activeClass;
+    loadStateFields({ ...data, activeClass: tab });
+    applySetting(state.profile.setting);
+    if (!validTabs().includes(state.activeClass)) state.activeClass = '_all';
+    hideSkillModal();
+    renderSidebar();
+    renderClassTabs();
+    rebuildTree(true);
+  }
+
+  function applySaveData(data) {
+    loadStateFields(data);
     applySetting(state.profile.setting);
     if (_chooserClose) _chooserClose('loaded');
     hideProfileModal();
@@ -2987,6 +3032,7 @@ const App = (() => {
     if (extra > 0) {
       notify(`Este personagem tem ${extra} ponto(s) de atributo a mais que o permitido. Remova ${extra} para corrigir.`);
     }
+    History.reset();
   }
 
   // Volta para a tela inicial (escolha de cenário). O personagem atual é fechado.
@@ -2999,7 +3045,7 @@ const App = (() => {
   function resetProfile() {
     state.profile = { name: '', race: 'human', level: 1, setting: state.profile.setting || 'stormlight', era: 'livre',
       kandraBlessing: null, metalborn: null, spikes: [], radiantClass: null, radiantClassLocked: false, ancestryClass: null,
-      pulverizadorCanone: null, rompeCeuCanone: null, purpose: '', obstacle: '', goals: [], metalGoalMarks: {} };
+      pulverizadorCanone: null, rompeCeuCanone: null, purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {}, planned: [] };
     state.attributes = { forca:0, velocidade:0, intelecto:0, vontade:0, consciencia:0, presenca:0 };
     initPericias();
     state.unlockedSkills = new Set();
@@ -3012,6 +3058,7 @@ const App = (() => {
     renderSidebar();
     renderClassTabs();
     rebuildTree();
+    History.reset();
     startNewCharacterFlow();
   }
 
@@ -3359,7 +3406,7 @@ const App = (() => {
         state.activeClass = '_all';
         // A ficha PDF não guarda os campos do Mistborn: mantém o cenário atual
         Object.assign(state.profile, { setting: CosData.getSetting(), era: 'livre', kandraBlessing: null, metalborn: null, spikes: [],
-          purpose: '', obstacle: '', goals: [], metalGoalMarks: {} });
+          purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {} });
         state.metalPericias = { alomancia: 0, feruquimia: 0 };
         state.grantedIds = new Set();
         applySetting(state.profile.setting);
@@ -3536,6 +3583,8 @@ const App = (() => {
       }
       applyProfile(_profileDraft);
       hideProfileModal();
+      // Personagem novo: o histórico começa aqui (desfazer não volta para a ficha em branco)
+      if (isNew) History.reset();
     });
 
     // Import PDF
@@ -3648,6 +3697,80 @@ const App = (() => {
   }
 
   // ---- INIT (async - waits for skills JSON) ----
+  // ---- BUSCA, PLANEJAMENTO E COMPARAÇÃO ----
+  // Qualquer talento por id (mundano, radiante, ancestralidade ou metálico)
+  function allSkillById(id) {
+    return (CosData.ALL_SKILLS || CosData.SKILLS).find(s => s.id === id)
+      || CosData.RADIANT_SKILLS.find(s => s.id === id)
+      || CosData.ADDITIONAL_SKILLS.find(s => s.id === id)
+      || CosData.METAL_SKILLS.find(s => s.id === id)
+      || null;
+  }
+
+  // Aba em que o talento aparece para este personagem (null = fora das árvores dele)
+  function tabForSkill(skill) {
+    if (CosData.isMetalSkill(skill)) {
+      const tab = getMetalbornTab();
+      if (!tab) return null;
+      return (skill.cls === tab || getAccessibleArtTrees().includes(skill.cls)) ? tab : null;
+    }
+    if (isRadiantSkill(skill)) {
+      return (CosData.hasStormlight() && skill.cls === state.profile.radiantClass && state.profile.level >= 2) ? skill.cls : null;
+    }
+    if (isAdditionalSkill(skill)) return getAdditionalTreeClasses().includes(skill.cls) ? skill.cls : null;
+    return CosData.SKILLS.some(s => s.id === skill.id) ? skill.cls : null;
+  }
+
+  function searchCandidates() {
+    const out = [];
+    const push = (s, tree) => { if (tabForSkill(s)) out.push({ skill: s, tree: tree || s.cls }); };
+    for (const s of CosData.SKILLS) push(s);
+    if (state.profile.radiantClass) for (const s of CosData.RADIANT_SKILLS) if (s.cls === state.profile.radiantClass) push(s);
+    for (const tree of getAdditionalTreeClasses()) for (const s of CosData.ADDITIONAL_SKILLS) if (s.cls === tree) push(s);
+    if (getMetalbornTab()) {
+      const trees = new Set([getMetalbornTab(), ...getAccessibleArtTrees()]);
+      for (const s of CosData.METAL_SKILLS) if (trees.has(s.cls)) push(s);
+    }
+    return out;
+  }
+
+  function skillStatus(skill) {
+    if (state.unlockedSkills.has(skill.id)) return 'unlocked';
+    return canUnlockAny(skill).can ? 'available' : 'locked';
+  }
+
+  // Leva a câmera até o talento, trocando de aba se preciso
+  function goToSkill(skill) {
+    const tab = tabForSkill(skill);
+    if (!tab) { showSkillModal(skill); return; }
+    if (window.innerWidth <= 768 && !document.body.classList.contains('sidebar-closed')) {
+      document.getElementById('sidebar-toggle')?.click();
+    }
+    const focus = (tries = 0) => {
+      if (!SkillRenderer.focusSkill(skill.id) && tries < 10) setTimeout(() => focus(tries + 1), 80);
+    };
+    // Na visão "Todas" o nó já está na cena; senão abre a aba da árvore dele
+    if (state.activeClass === tab || (state.activeClass === '_all' && SkillRenderer.focusSkill(skill.id))) {
+      if (state.activeClass === tab) focus();
+      return;
+    }
+    state.activeClass = tab;
+    renderClassTabs();
+    rebuildTree();
+    setTimeout(() => focus(), 60);
+  }
+
+  // ---- MODO TESTE ----
+  // Deixa subir de nível sem gastar os pontos antes (fica neste navegador, não no save)
+  const TEST_MODE_KEY = 'cosmere_test_mode';
+  function isTestMode() { return localStorage.getItem(TEST_MODE_KEY) === '1'; }
+  function renderTestMode() {
+    const on = isTestMode();
+    const cb = document.getElementById('test-mode');
+    if (cb) cb.checked = on;
+    document.getElementById('level-section')?.classList.toggle('test-mode-on', on);
+  }
+
   async function init() {
     // Fechar sidebar ANTES dos awaits — garante estado correto no mobile
     // independente de timing de carregamento dos JSON
@@ -3661,6 +3784,9 @@ const App = (() => {
     Hemalurgy.init({ state, isMistbornActive, getDefenses, renderSidebar, notify });
     Goals.init({ state, isMistbornActive, toggleAndRefresh, notify });
     MetalTable.init({ state, notify, eraBlockReason, races: RACES, clsColor, renderSidebar, renderClassTabs, triggerTabSlide, rebuildTree });
+    Planner.init({ state, skillById: allSkillById, findDep: findDepSkill, reqLines: buildReqLines,
+      talentsLeft: getTalentPointsRemaining, goTo: goToSkill, clsColor, notify, refresh: renderSidebar });
+    Compare.init({ skillById: allSkillById, races: RACES });
 
     await CosData.loadSkills();
     await CosData.loadRadiantSkills();
@@ -3723,8 +3849,12 @@ const App = (() => {
     bindUI();
     applySetting(state.profile.setting);
 
+    History.init({ getSnapshot: historySnapshot, restore: restoreSnapshot, notify });
+    SkillSearch.init({ candidates: searchCandidates, goTo: goToSkill, statusOf: skillStatus, clsColor });
+
     // Initial render
     renderSidebar();
+    History.reset();
     renderClassTabs();
     // Recalcula o canvas agora que a topbar tem altura real (class-tabs populado)
     window.dispatchEvent(new Event('resize'));
@@ -3808,6 +3938,9 @@ const App = (() => {
     document.getElementById('talents-toggle')?.addEventListener('click', () => {
       document.getElementById('talents-section')?.classList.toggle('collapsed');
     });
+    document.getElementById('identity-toggle')?.addEventListener('click', () => {
+      document.getElementById('identity-section')?.classList.toggle('collapsed');
+    });
     document.getElementById('goals-toggle')?.addEventListener('click', () => {
       document.getElementById('goals-section')?.classList.toggle('collapsed');
     });
@@ -3830,13 +3963,15 @@ const App = (() => {
     });
 
     document.getElementById('lvl-up')?.addEventListener('click', () => {
-      // Bloqueia o up se houver pontos pendentes (Mantivemos a sua regra de segurança!)
-      if (getAttrPointsRemaining() > 0) {
+      // Bloqueia o up se houver pontos pendentes (o modo teste libera)
+      if (isTestMode()) {
+        // sem cobrança: segue direto para o up
+      } else if (getAttrPointsRemaining() > 0) {
         notify('Gaste todos os seus pontos de atributo disponíveis antes de subir de nível!');
         return;
       }
       // Pontos livres (nível 21+) podem virar talento, então só cobra a cota fixa de perícia
-      if (getPointBudget().pericia > 0) {
+      if (!isTestMode() && getPointBudget().pericia > 0) {
         notify('Gaste todos os seus pontos de perícia disponíveis antes de subir de nível!');
         return;
       }
@@ -3846,6 +3981,13 @@ const App = (() => {
         renderSidebar();
         rebuildTree(true);
       }
+    });
+
+    document.getElementById('test-mode')?.addEventListener('change', e => {
+      if (e.target.checked) localStorage.setItem(TEST_MODE_KEY, '1');
+      else localStorage.removeItem(TEST_MODE_KEY);
+      renderTestMode();
+      notify(e.target.checked ? 'Modo teste ligado: dá para subir de nível sem gastar os pontos.' : 'Modo teste desligado.');
     });
 
     document.getElementById('lvl-down')?.addEventListener('click', () => {
@@ -4046,7 +4188,7 @@ const App = (() => {
     return ok;
   }
 
-  return { init, state, exportToSheet: PdfExport.exportToSheet, toggleSkill: toggleAndRefresh, canUnlock: canUnlockAny };
+  return { init, state, exportToSheet: PdfExport.exportToSheet, toggleSkill: toggleAndRefresh, canUnlock: canUnlockAny, showSkill: showSkillModal, goToSkill };
 
 })();
 

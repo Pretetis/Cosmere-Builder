@@ -677,10 +677,15 @@ const ThemedSheet = (() => {
         <div class="sg-h"><span class="sg-n">${g ? esc(g.name || '—') : ''}</span><span class="sg-m">${[0, 1, 2].map(i => `<i class="${g && g.marks?.[i]?.done ? 'on' : ''}"></i>`).join('')}</span></div>
         ${g && g.reward ? `<div class="sg-r">Recompensa: ${esc(g.reward)}</div>` : ''}</div>`;
     const blankGoals = Math.max(1, 3 - myGoals.length);
-    const sideGoalsHtml = `<div class="card side sgoals" style="flex-grow:${(1 + Math.max(0, myGoals.length - 2) * .3 + (p.purpose || p.obstacle ? .25 : 0)).toFixed(2)}"><h2>Objetivos</h2>
-        ${p.purpose || p.obstacle ? `<div class="po">${p.purpose ? `<div><span>Propósito</span>${esc(p.purpose)}</div>` : ''}${p.obstacle ? `<div><span>Obstáculo</span>${esc(p.obstacle)}</div>` : ''}</div>` : ''}
+    const sideGoalsHtml = `<div class="card side sgoals" style="flex-grow:${(1 + Math.max(0, myGoals.length - 2) * .3).toFixed(2)}"><h2>Objetivos</h2>
         ${myGoals.map(goalRow).join('')}${Array.from({ length: blankGoals }, () => goalRow(null)).join('')}
         <div class="lines"></div></div>`;
+    // Propósito e Obstáculo: sempre na ficha; vazios viram linha para escrever à mão
+    const poField = (label, txt) => `<div class="po-f${txt ? '' : ' blank'}"><span>${label}</span>${txt ? `<p>${esc(txt)}</p>` : ''}</div>`;
+    const purposeHtml = `<div class="card side spo"><h2>Propósito e Obstáculo</h2>${poField('Propósito', (p.purpose || '').trim())}${poField('Obstáculo', (p.obstacle || '').trim())}</div>`;
+    // Equipamento: um item por linha do builder, escrito sobre as pautas; o resto fica em branco
+    const equip = String(p.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+    const equipHtml = `<div class="card side big equip"${equip.length > 3 ? ` style="flex-grow:${(1.4 + Math.min(equip.length - 3, 9) * .22).toFixed(2)}"` : ''}><h2>Equipamento</h2><div class="lines${equip.length > 9 ? ' many' : ''}">${equip.map(t => `<div class="eq">${esc(t)}</div>`).join('')}</div></div>`;
     // Estacas hemalúrgicas: as cravadas aparecem preenchidas; o resto fica para anotar (até 3)
     const spikeEffect = CosData.spikeEffectLabel;
     const spikeSlots = [0, 1, 2].map(i => hemo.spikes[i] || null);
@@ -833,6 +838,7 @@ ${CSS}
   <div class="body p2body">
     <div class="card detail"><h2>Habilidades em Detalhe</h2><div class="flow" id="flow-main"></div></div>
     <div>
+      ${purposeHtml}
       ${sideGoalsHtml}
       <div class="card side"><h2>Conexões</h2><div class="lines" style="height:28mm"></div></div>
       ${scad ? `<div class="card side"><h2>Dinheiro</h2><div class="lines" style="height:17mm"></div></div>` : `
@@ -841,7 +847,7 @@ ${CSS}
           <span class="sphere"><i style="background:#9ad7ff"></i>Diamante</span><span class="sphere"><i style="background:#d14b4b"></i>Rubi</span>
           <span class="sphere"><i style="background:#3fae6a"></i>Esmeralda</span><span class="sphere"><i style="background:#e9e2c8"></i>Opala</span>
         </div><div class="lines" style="height:12mm;margin-top:2mm"></div></div>`}
-      <div class="card side big"><h2>Equipamento</h2><div class="lines" style="height:36mm"></div></div>
+      ${equipHtml}
     </div>
   </div>
   <div class="card" style="margin-top:3mm;padding:2.5mm 3mm"><h2>Anotações</h2><div class="lines" style="height:${radiantCls ? 30 : 40}mm"></div></div>
@@ -1157,9 +1163,15 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .p2 .side.big { flex-grow: 1.4; }
 .p2 .side .lines { flex: 1; height: auto !important; min-height: 0; }
 .p2 .side.sgoals { flex-shrink: 0; flex-basis: auto; }
-.sgoals .po { font: 7pt/1.3 'Inter', sans-serif; color: var(--ink); margin-bottom: 1mm; }
-.sgoals .po div + div { margin-top: .6mm; }
-.sgoals .po span { font: 700 5.8pt 'Cinzel', serif; letter-spacing: .08em; text-transform: uppercase; color: var(--order-ink); margin-right: 1.5mm; }
+.p2 .side.spo { flex-shrink: 0; flex-basis: auto; flex-grow: 0; }
+.spo .po-f { border-bottom: 1px solid var(--line); padding: .8mm 0 1mm; }
+.spo .po-f span { display: block; font: 700 5.8pt 'Cinzel', serif; letter-spacing: .08em; text-transform: uppercase; color: var(--order-ink); }
+.spo .po-f p { margin: .4mm 0 0; font: 7pt/1.3 'Inter', sans-serif; color: var(--ink); }
+.spo .po-f.blank { min-height: 9mm; }
+.equip .lines { overflow: hidden; }
+.equip .eq { height: 5.6mm; line-height: 7mm; padding: 0 .6mm; font: 7pt/7mm 'Inter', sans-serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.equip .lines.many { columns: 2; column-gap: 3mm; }
+.equip .lines.many .eq { font-size: 6.3pt; break-inside: avoid; }
 .sg { border-bottom: 1px solid var(--line); padding: 1.1mm 0 1mm; flex-shrink: 0; }
 .sg-h { display: flex; align-items: center; gap: 2mm; min-height: 3.4mm; }
 .sg-n { flex: 1; font: 600 7.4pt/1.25 'Inter', sans-serif; color: var(--ink); }

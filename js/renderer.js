@@ -417,6 +417,7 @@ const SkillRenderer = (() => {
     container.addEventListener('mousedown', e => {
       if (e.target.tagName !== 'CANVAS') return;
       isDragging = true;
+      _tweens = _tweens.filter(t => t.kind !== 'focus');
       dragStart = { x: e.clientX, y: e.clientY };
       groupStart = { x: mainGroup.position.x, y: mainGroup.position.y };
     });
@@ -1609,10 +1610,111 @@ const SkillRenderer = (() => {
   }
 
   // ---- ANIMATION LOOP ----
+  // ---- BUSCA E PLANEJAMENTO ----
+  // focusSkill: leva a câmera até o nó e acende um anel que pulsa.
+  // setMarked: anel fixo em volta dos talentos planejados (reaplicado a cada construção).
+  let _tweens = [];
+  let _marked = new Set();
+  let _marksVer = 1;
+
+  function nodeRadiusOf(obj) {
+    const base = obj.style === 'metal' ? NODE_RADIUS * (obj.coinScale || 1) * 1.25 : NODE_RADIUS;
+    return base * (obj.skill.rank === 0 ? 1.5 : 1);
+  }
+
+  function focusSkill(id) {
+    const obj = nodeObjects.find(o => o.skill.id === id);
+    if (!obj) return false;
+    const z = Math.min(camera.position.z, _viewMode === 'single' ? 14 : 22);
+    const fromX = mainGroup.position.x, fromY = mainGroup.position.y, fromZ = camera.position.z;
+    // Posição do nó no mundo (na visão "Todas" cada árvore fica num grupo próprio),
+    // relativa ao deslocamento atual do mainGroup
+    const w = obj.mesh.getWorldPosition(new THREE.Vector3());
+    const relX = w.x - fromX, relY = w.y - fromY;
+    // A câmera olha um pouco para cima: o centro da tela fica acima de y = camera.y
+    const toX = camera.position.x - relX;
+    const toY = camera.position.y + (z - w.z) * Math.tan(camera.rotation.x) - relY;
+    const t0 = performance.now(), dur = 650;
+    _tweens = _tweens.filter(t => t.kind !== 'focus');
+    _tweens.push({ kind: 'focus', step(now) {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      mainGroup.position.x = fromX + (toX - fromX) * e;
+      mainGroup.position.y = fromY + (toY - fromY) * e;
+      camera.position.z = fromZ + (z - fromZ) * e;
+      return k < 1;
+    } });
+    // Anel que se expande e some
+    const r = nodeRadiusOf(obj);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffe08a, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.6, r * 1.9, 48), mat);
+    ring.position.copy(obj.mesh.position);
+    ring.position.z += 0.02;
+    (obj.mesh.parent || mainGroup).add(ring);
+    const p0 = performance.now();
+    _tweens.push({ kind: 'pulse', step(now) {
+      const k = (now - p0) / 2200;
+      if (k >= 1 || !ring.parent) {
+        if (ring.parent) ring.parent.remove(ring);
+        ring.geometry.dispose(); mat.dispose();
+        return false;
+      }
+      const wave = (k * 3) % 1;
+      ring.scale.setScalar(1 + wave * 1.4);
+      mat.opacity = (1 - wave) * 0.9 * (1 - k * 0.5);
+      return true;
+    } });
+    return true;
+  }
+
+  function setMarked(ids) {
+    _marked = new Set(ids || []);
+    _marksVer++;
+  }
+
+  function applyMark(obj) {
+    obj.markVer = _marksVer;
+    const want = _marked.has(obj.skill.id);
+    if (want && !obj.markRing) {
+      const r = nodeRadiusOf(obj);
+      const mat = new THREE.MeshBasicMaterial({ color: 0x8fd8ff, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
+      // Anel tracejado: 8 arcos
+      const group = new THREE.Group();
+      for (let i = 0; i < 8; i++) {
+        const a0 = i * Math.PI / 4;
+        group.add(new THREE.Mesh(new THREE.RingGeometry(r * 1.45, r * 1.62, 10, 1, a0, Math.PI / 6), mat));
+      }
+      group.position.copy(obj.mesh.position);
+      group.position.z += 0.01;
+      group.userData.markMat = mat;
+      (obj.mesh.parent || mainGroup).add(group);
+      obj.markRing = group;
+    } else if (!want && obj.markRing) {
+      obj.markRing.parent?.remove(obj.markRing);
+      obj.markRing.children.forEach(m => m.geometry.dispose());
+      obj.markRing.userData.markMat.dispose();
+      obj.markRing = null;
+    }
+  }
+
+  function runTweens(time) {
+    if (_tweens.length) {
+      const now = performance.now();
+      _tweens = _tweens.filter(t => t.step(now));
+    }
+    for (const obj of nodeObjects) {
+      if (obj.markVer !== _marksVer) applyMark(obj);
+      if (obj.markRing) {
+        obj.markRing.rotation.z = time * 0.4;
+        obj.markRing.userData.markMat.opacity = 0.55 + Math.sin(time * 2.2) * 0.2;
+      }
+    }
+  }
+
   function animate() {
     animFrame = requestAnimationFrame(animate);
     const time = clock.getElapsedTime();
     updateSpikes(time);
+    runTweens(time);
 
     // Animate node glow pulsing + crystal rotation
     for (const obj of nodeObjects) {
@@ -3044,6 +3146,6 @@ const SkillRenderer = (() => {
 
     requestAnimationFrame(animateStep);
   }
-  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes };
+  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes, focusSkill, setMarked };
 
 })();

@@ -152,6 +152,7 @@ const SavesManager = (() => {
               <div class="sm-slot-actions">
                 <button class="btn primary sm-load-btn" data-id="${sv.id}">Carregar</button>
                 <button class="btn sm-replace-btn" data-id="${sv.id}" title="Substituir com o personagem atual">Substituir</button>
+                <button class="btn sm-cmp-btn" data-id="${sv.id}" title="Comparar com o personagem aberto agora">Comparar</button>
                 <button class="btn danger sm-del-btn" data-id="${sv.id}" title="Excluir">✕</button>
               </div>
             </div>`;
@@ -246,6 +247,15 @@ const SavesManager = (() => {
         };
         if (writeSaves(saves)) _notify('Save substituído!');
         renderSavesModal();
+      });
+    });
+
+    // Comparar o personagem aberto com um save (js/compare.js)
+    modal.querySelectorAll('.sm-cmp-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sv = getSaves().find(s => s.id === Number(btn.dataset.id));
+        if (!sv || typeof Compare === 'undefined') return;
+        Compare.show({ ..._getSerializedState(), _label: 'aberto agora' }, { ...sv, _label: 'save' });
       });
     });
 
