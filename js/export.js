@@ -494,6 +494,15 @@ const PdfExport = (() => {
         yy -= 8;
       }
 
+      // Equipamento: um item por linha no builder
+      const equip = String(pr.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+      if (equip.length) {
+        if (yy < bottomLimit + 40) { p = newPage(); yy = H - margin - 24; }
+        yy = sectionHead(p, yy, 'EQUIPAMENTO');
+        ({ page: p, y: yy } = para({ page: p, y: yy }, equip.join('  ·  '), contentX + 4, 8, ink, contentW - 4));
+        yy -= 10;
+      }
+
       const hemo = state.hemalurgy || { spikes: [] };
       if (hemo.spikes && hemo.spikes.length) {
         if (yy < bottomLimit + 50) { p = newPage(); yy = H - margin - 24; }

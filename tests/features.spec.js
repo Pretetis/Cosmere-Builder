@@ -1,4 +1,4 @@
-// Recursos de uso: modo teste, desfazer/refazer, busca, planejamento, comparação e offline.
+// Recursos de uso: modo teste, desfazer/refazer, busca, planejamento, comparação, offline e Propósito/Equipamento.
 const { test, expect } = require('@playwright/test');
 const { openApp, loadCharacter } = require('./helpers');
 
@@ -143,4 +143,40 @@ test.describe('Recursos de uso', () => {
     expect(page.__errors).toEqual([]);
     });
   });
+});
+
+test('Propósito, Obstáculo e Equipamento: barra lateral, save e Ficha Temática', async ({ page }) => {
+  await openApp(page);
+  await loadCharacter(page, 'radiante');
+  await page.locator('#identity-toggle').click();
+  await page.locator('#goal-purpose').fill('Proteger a família');
+  await page.locator('#goal-obstacle').fill('Medo de altura');
+  await page.locator('#char-equipment').fill('Lança\nUniforme\n\nKit de primeiros socorros');
+  await expect(page.locator('#identity-count')).toHaveText('(3 itens)');
+  const prof = await page.evaluate(() => App.state.profile);
+  expect(prof.purpose).toBe('Proteger a família');
+  expect(prof.equipment.split('\n').filter(Boolean)).toHaveLength(3);
+  // Objetivos não repete os campos
+  await expect(page.locator('#goals-list #goal-purpose')).toHaveCount(0);
+
+  const html = await page.evaluate(async () => {
+    let out = '';
+    const fake = { document: { write: h => { out += h; }, close() {}, open() { out = ''; } }, focus() {}, print() {}, close() {} };
+    const orig = window.open;
+    window.open = () => fake;
+    try { await ThemedSheet.open({ autoPrint: false }); } finally { window.open = orig; }
+    return out;
+  });
+  expect(html).toContain('Propósito e Obstáculo');
+  expect(html).toContain('Proteger a família');
+  expect(html).toContain('Medo de altura');
+  expect(html).toContain('<div class="eq">Kit de primeiros socorros</div>');
+  if (process.env.SHEET_SHOT) {
+    const sheet = await page.context().newPage();
+    await sheet.setContent(html, { waitUntil: 'load' });
+    await sheet.waitForTimeout(800);
+    await sheet.locator('#p2').screenshot({ path: process.env.SHEET_SHOT });
+    await sheet.close();
+  }
+  expect(page.__errors).toEqual([]);
 });

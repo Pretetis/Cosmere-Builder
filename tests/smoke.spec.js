@@ -28,9 +28,11 @@ test.describe('Cosmere Builder', () => {
     expect(h).toBe(0);
     // Aberta, mostra o objetivo do personagem
     await page.locator('#goals-toggle').click();
-    await expect(page.locator('#goals-list')).toContainText('Proteger a vila');
     const values = await page.locator('#goals-list input').evaluateAll(els => els.map(e => e.value));
     expect(values).toContain('Encontrar o mentor');
+    // O Propósito fica na seção própria
+    await page.locator('#identity-toggle').click();
+    await expect(page.locator('#goal-purpose')).toHaveValue('Proteger a vila');
   });
 
   test('personagem Metalnascido com estacas: efeitos e estacas 3D', async ({ page }) => {

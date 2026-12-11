@@ -154,6 +154,7 @@ const App = (() => {
       pulverizadorCanone: null, // true = segue o Cânone, false = não segue, null = não perguntado
       rompeCeuCanone: null,     // true = segue o Cânone, false = não segue, null = não perguntado
       purpose: '', obstacle: '', // Propósito e Obstáculo (cap. 8)
+      equipment: '', // Equipamento: texto livre, um item por linha
       goals: [],                // objetivos pessoais: [{ id, name, reward, done, marks: [{ done, note }] x3 }]
       metalGoalMarks: {},       // marcos dos objetivos Metalnascidos, por árvore de Arte
       planned: [],              // talentos planejados para depois (js/planner.js)
@@ -2959,7 +2960,7 @@ const App = (() => {
     // Saves antigos não têm cenário: são do Cosmere (Stormlight)
     state.profile = { ...state.profile, radiantClassLocked: false, ancestryClass: null,
       setting: 'stormlight', era: 'livre', kandraBlessing: null, metalborn: null, spikes: [],
-      purpose: '', obstacle: '', goals: [], metalGoalMarks: {}, planned: [], ...data.profile };
+      purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {}, planned: [], ...data.profile };
     state.attributes = { ...state.attributes, ...data.attributes };
     state.pericias = { ...state.pericias, ...data.pericias };
     state.radiantPericias = { ...state.radiantPericias, ...data.radiantPericias };
@@ -3044,7 +3045,7 @@ const App = (() => {
   function resetProfile() {
     state.profile = { name: '', race: 'human', level: 1, setting: state.profile.setting || 'stormlight', era: 'livre',
       kandraBlessing: null, metalborn: null, spikes: [], radiantClass: null, radiantClassLocked: false, ancestryClass: null,
-      pulverizadorCanone: null, rompeCeuCanone: null, purpose: '', obstacle: '', goals: [], metalGoalMarks: {}, planned: [] };
+      pulverizadorCanone: null, rompeCeuCanone: null, purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {}, planned: [] };
     state.attributes = { forca:0, velocidade:0, intelecto:0, vontade:0, consciencia:0, presenca:0 };
     initPericias();
     state.unlockedSkills = new Set();
@@ -3405,7 +3406,7 @@ const App = (() => {
         state.activeClass = '_all';
         // A ficha PDF não guarda os campos do Mistborn: mantém o cenário atual
         Object.assign(state.profile, { setting: CosData.getSetting(), era: 'livre', kandraBlessing: null, metalborn: null, spikes: [],
-          purpose: '', obstacle: '', goals: [], metalGoalMarks: {} });
+          purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {} });
         state.metalPericias = { alomancia: 0, feruquimia: 0 };
         state.grantedIds = new Set();
         applySetting(state.profile.setting);
@@ -3936,6 +3937,9 @@ const App = (() => {
     // Collapsible talents section
     document.getElementById('talents-toggle')?.addEventListener('click', () => {
       document.getElementById('talents-section')?.classList.toggle('collapsed');
+    });
+    document.getElementById('identity-toggle')?.addEventListener('click', () => {
+      document.getElementById('identity-section')?.classList.toggle('collapsed');
     });
     document.getElementById('goals-toggle')?.addEventListener('click', () => {
       document.getElementById('goals-section')?.classList.toggle('collapsed');

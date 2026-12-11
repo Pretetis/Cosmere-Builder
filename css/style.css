@@ -3636,7 +3636,7 @@ body.hemalurgy-3 #sidebar h2 { color: #e07a6a; }
 #spike-overlay.stage .sc-stage { opacity: 1; transform: none; }
 
 /* ---- Objetivos e Marcos (cap. 8: três marcos de história por objetivo) ---- */
-#goals-section:not(.collapsed) .collapsible-body { max-height: none; }
+#goals-section:not(.collapsed) .collapsible-body, #identity-section:not(.collapsed) .collapsible-body { max-height: none; }
 .goals-count { font-family: 'Inter', sans-serif; font-size: 10px; font-weight: 600; letter-spacing: 0; color: var(--accent-gold);
   margin-left: 4px; }
 .goals-hint { font-size: 11px; color: var(--text-muted); line-height: 1.4; margin: 0 0 8px; }
@@ -3645,10 +3645,11 @@ body.hemalurgy-3 #sidebar h2 { color: #e07a6a; }
   color: var(--text-muted); }
 .goals-sub { font-family: 'Cinzel', serif; font-size: 11px; letter-spacing: .6px; color: var(--text-secondary);
   margin: 12px 0 6px; padding-top: 8px; border-top: 1px solid var(--border); }
-#goals-list input[type="text"], #goals-list textarea { width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--bg-card);
+#goals-list input[type="text"], #goals-list textarea, #identity-list textarea { width: 100%; padding: 6px 8px; border-radius: 6px; background: var(--bg-card);
   color: var(--text-primary); border: 1px solid var(--border); font-size: 12px; font-family: inherit; text-transform: none; letter-spacing: 0; }
-#goals-list textarea { resize: vertical; min-height: 34px; }
-#goals-list input:focus, #goals-list textarea:focus { outline: none; border-color: var(--accent-gold); }
+#goals-list textarea, #identity-list textarea { resize: vertical; min-height: 34px; }
+#identity-list .goals-base { margin-bottom: 0; }
+#goals-list input:focus, #goals-list textarea:focus, #identity-list textarea:focus { outline: none; border-color: var(--accent-gold); }
 .goal-row { position: relative; padding: 8px 8px 8px 12px; margin-bottom: 8px; border-radius: 8px; border: 1px solid var(--border);
   background: linear-gradient(90deg, rgba(212, 168, 83, .07), transparent 60%); }
 .goal-row::before { content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent-gold); opacity: .7; }

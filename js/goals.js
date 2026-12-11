@@ -1,5 +1,6 @@
 // Objetivos e Marcos (cap. 8 do livro): seção recolhível da barra lateral com
-// Propósito/Obstáculo, objetivos pessoais e os objetivos Metalnascidos.
+// objetivos pessoais e os objetivos Metalnascidos; também a seção
+// "Propósito e Equipamento" (Propósito, Obstáculo e Equipamento).
 // O estado vem do app.js via init().
 const Goals = (() => {
   let state, isMistbornActive, toggleAndRefresh, notify;
@@ -47,7 +48,39 @@ const Goals = (() => {
     return out;
   }
 
+  // ---- PROPÓSITO, OBSTÁCULO E EQUIPAMENTO ----
+  // Seção própria da barra lateral; o equipamento é texto livre, um item por linha.
+  function equipmentList(p) {
+    return String(p.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+  }
+
+  function renderIdentitySection() {
+    const box = document.getElementById('identity-list');
+    if (!box) return;
+    const p = state.profile;
+    const cnt = document.getElementById('identity-count');
+    const n = equipmentList(p).length;
+    if (cnt) cnt.textContent = n ? `(${n} ${n === 1 ? 'item' : 'itens'})` : '';
+    // Não redesenha enquanto o jogador digita aqui (o foco ficaria perdido)
+    if (box.contains(document.activeElement) && box.dataset.ready) return;
+    box.dataset.ready = '1';
+    box.innerHTML = `
+      <div class="goals-base">
+        <label>Propósito<textarea id="goal-purpose" rows="2" placeholder="O que move o personagem (ex.: Salvar os outros)">${escAttr(p.purpose)}</textarea></label>
+        <label>Obstáculo<textarea id="goal-obstacle" rows="2" placeholder="O que o atrapalha (ex.: Desconfia de todos)">${escAttr(p.obstacle)}</textarea></label>
+        <label>Equipamento<textarea id="char-equipment" rows="5" placeholder="Um item por linha (ex.: Lança, Uniforme, Kit de primeiros socorros)">${escAttr(p.equipment)}</textarea></label>
+      </div>`;
+    box.querySelector('#goal-purpose').addEventListener('input', e => { p.purpose = e.target.value; });
+    box.querySelector('#goal-obstacle').addEventListener('input', e => { p.obstacle = e.target.value; });
+    box.querySelector('#char-equipment').addEventListener('input', e => {
+      p.equipment = e.target.value;
+      const k = equipmentList(p).length;
+      if (cnt) cnt.textContent = k ? `(${k} ${k === 1 ? 'item' : 'itens'})` : '';
+    });
+  }
+
   function renderGoalsSection() {
+    renderIdentitySection();
     const box = document.getElementById('goals-list');
     if (!box) return;
     const p = state.profile;
@@ -97,10 +130,6 @@ const Goals = (() => {
 
     box.innerHTML = `
       <p class="goals-hint">Combine os objetivos com o Mestre. Cada avanço na história marca um marco; com os três, você pode concluir o objetivo e receber a recompensa.</p>
-      <div class="goals-base">
-        <label>Propósito<textarea id="goal-purpose" rows="2" placeholder="O que move o personagem (ex.: Salvar os outros)">${escAttr(p.purpose)}</textarea></label>
-        <label>Obstáculo<textarea id="goal-obstacle" rows="2" placeholder="O que o atrapalha (ex.: Desconfia de todos)">${escAttr(p.obstacle)}</textarea></label>
-      </div>
       ${mg.length ? `<div class="goals-sub">Objetivos Metalnascidos</div>${metalHtml}` : ''}
       <div class="goals-sub">Objetivos pessoais</div>
       ${active.map(goalHtml).join('') || '<div class="radiant-placeholder">Nenhum objetivo ainda</div>'}
@@ -109,8 +138,6 @@ const Goals = (() => {
 
     const goalOf = el => p.goals.find(g => g.id === el.closest('.goal-row')?.dataset.id);
     // Textos: atualizam o estado sem redesenhar (o foco fica no campo)
-    box.querySelector('#goal-purpose').addEventListener('input', e => { p.purpose = e.target.value; });
-    box.querySelector('#goal-obstacle').addEventListener('input', e => { p.obstacle = e.target.value; });
     box.querySelectorAll('.goal-name').forEach(el => el.addEventListener('input', () => { goalOf(el).name = el.value; }));
     box.querySelectorAll('.goal-reward').forEach(el => el.addEventListener('input', () => { goalOf(el).reward = el.value; }));
     box.querySelectorAll('.goal-note').forEach(el => el.addEventListener('input', () => {
@@ -156,5 +183,5 @@ const Goals = (() => {
     }));
   }
 
-  return { init, render: renderGoalsSection, normalize: normalizeGoals, metalGoals };
+  return { init, render: renderGoalsSection, normalize: normalizeGoals, metalGoals, equipmentList };
 })();
