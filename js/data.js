@@ -592,7 +592,48 @@ const CosData = (() => {
     return null;
   }
 
+  // ---- ESPECIALIDADES (cap. 3) ----
+  // Na criação: até 2 culturais + 1 por ponto de Intelecto; cada Intelecto a mais
+  // dá outra. Só os nomes ficam aqui (sugestões); o jogador pode escrever outras.
+  const EXPERTISE_KINDS = {
+    cultural:  'Cultural',
+    arma:      'Arma',
+    armadura:  'Armadura',
+    utilidade: 'Utilidade',
+    perito:    'Perito',
+  };
+  const EXPERTISE_SUGGESTIONS = {
+    cultural: {
+      stormlight: ['Alethiano', 'Azishiano', 'Herdaziano', 'Irialiano', 'Kharbranthiano', 'Nataniano',
+        'Ouvinte', 'Reshiano', 'Shino', 'Thayleno', 'Unkalakiano', 'Vedeno', 'Viajante', 'Alta Sociedade', 'Vida Militar'],
+      mistborn: ['Skaa', 'Luthadel', 'Domínios Interiores', 'Domínio de Terris', 'Domínios Externos',
+        'Elendel', 'Sangue de Koloss', 'Malwish', 'Cidades Externas', 'Terras Brutas', 'Enclaves de Terris',
+        'Terra Natal Kandra', 'Alta Sociedade', 'Submundo', 'Viajante'],
+    },
+    arma: ['Ataques Desarmados', 'Armas Improvisadas', 'Alabarda', 'Arco Curto', 'Arco Longo', 'Azagaia', 'Besta',
+      'Cajado', 'Escudo', 'Espada Lateral', 'Espada Longa', 'Faca', 'Funda', 'Lança Curta', 'Lança Longa',
+      'Machado', 'Martelo', 'Maça', 'Montante', 'Rapieira'],
+    armadura: ['Uniforme', 'Couro', 'Placa Peitoral', 'Cota de Malha', 'Meia Armadura', 'Armadura Completa'],
+    utilidade: ['Engenharia', 'Meteorologia', 'Cartografia', 'Etiqueta', 'Música', 'Navegação', 'Heráldica', 'Teologia'],
+    perito: ['Fabriais', 'Armeiro', 'Ferreiro', 'Alfaiate', 'Joalheiro'],
+  };
+  function expertiseSuggestions(kind, setting) {
+    const s = EXPERTISE_SUGGESTIONS[kind];
+    if (!s) return [];
+    if (Array.isArray(s)) return s;
+    if (setting === 'mistborn') return s.mistborn;
+    if (setting === 'misto') return [...new Set([...s.stormlight, ...s.mistborn])];
+    return s.stormlight;
+  }
+
+  // Dano de ataque desarmado pela Força (cap. 7)
+  function unarmedDamage(forca) {
+    const f = Math.max(0, forca || 0);
+    return f <= 2 ? '1 impactante' : f <= 4 ? '1d4 impactante' : f <= 6 ? '1d8 impactante' : f <= 8 ? '2d6 impactante' : '2d10 impactante';
+  }
+
   return {
+    EXPERTISE_KINDS, expertiseSuggestions, unarmedDamage,
     ATTRIBUTES, PERICIAS, PERICIAS_RADIANTES, PERICIAS_METALICAS, RADIANT_CLASS_PERICIAS, EN_TO_PERICIA, DEFENSES,
     LEVEL_TABLE, CLASSES,
     SETTINGS, setSetting, getSetting, bookInSetting, hasMistborn, hasStormlight,

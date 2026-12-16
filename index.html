@@ -223,7 +223,7 @@
       </div>
 
       <!-- Character -->
-      <div class="sidebar-section">
+      <div class="sidebar-section" id="character-section">
         <h2>Personagem</h2>
         <div class="character-header-row">
           <div class="char-portrait-wrap">
@@ -271,7 +271,7 @@
       </div>
 
       <!-- Attributes -->
-      <div class="sidebar-section">
+      <div class="sidebar-section" id="attr-section">
         <h2>Atributos</h2>
         <div class="attr-grid" id="attr-grid"></div>
         <div class="defense-row" id="defenses" style="margin-bottom: 10px;"></div>
@@ -279,9 +279,18 @@
       </div>
 
       <!-- Perícias -->
-      <div class="sidebar-section">
+      <div class="sidebar-section" id="pericias-section">
         <h2>Perícias</h2>
         <div class="pericias-grid" id="pericias-grid"></div>
+      </div>
+
+      <!-- Especialidades: 2 culturais + Intelecto (js/expertises.js) -->
+      <div class="sidebar-section sidebar-section--collapsible collapsed" id="expertise-section">
+        <h2 class="collapsible-header" id="expertise-toggle">
+          <span>Especialidades <span class="goals-count" id="expertise-count"></span></span>
+          <span class="collapse-arrow">&#9660;</span>
+        </h2>
+        <div id="expertise-list" class="collapsible-body"></div>
       </div>
 
       <!-- Talentos -->
@@ -311,13 +320,22 @@
         <div id="spikes-select"></div>
       </div>
 
-      <!-- Propósito, Obstáculo e Equipamento (js/goals.js) -->
+      <!-- Histórico, Propósito, Obstáculo e Equipamento (js/goals.js) -->
       <div class="sidebar-section sidebar-section--collapsible collapsed" id="identity-section">
         <h2 class="collapsible-header" id="identity-toggle">
-          <span>Propósito e Equipamento <span class="goals-count" id="identity-count"></span></span>
+          <span>História do Personagem <span class="goals-count" id="identity-count"></span></span>
           <span class="collapse-arrow">&#9660;</span>
         </h2>
         <div id="identity-list" class="collapsible-body"></div>
+      </div>
+
+      <!-- Armas e Armaduras: entram nas contas (Deflexão, ataque) — js/gear.js -->
+      <div class="sidebar-section sidebar-section--collapsible collapsed" id="gear-section">
+        <h2 class="collapsible-header" id="gear-toggle">
+          <span>Armas e Armaduras <span class="goals-count" id="gear-count"></span></span>
+          <span class="collapse-arrow">&#9660;</span>
+        </h2>
+        <div id="gear-list" class="collapsible-body"></div>
       </div>
 
       <!-- Planejamento: talentos marcados para depois (js/planner.js) -->
@@ -339,7 +357,7 @@
       </div>
 
       <!-- Bottom bar -->
-      <div class="bottom-bar">
+      <div class="bottom-bar" id="sheet-section">
         <div class="save-load-row" style="margin-bottom: 8px;">
           <button class="btn primary" id="btn-save">Salvar</button>
           <button class="btn" id="btn-load">Carregar</button>
@@ -423,6 +441,11 @@
   <script src="js/search.js"></script>
   <script src="js/planner.js"></script>
   <script src="js/compare.js"></script>
+  <script src="js/expertises.js"></script>
+  <script src="js/gear.js"></script>
+  <script src="js/levelup.js"></script>
+  <script src="js/portrait-crop.js"></script>
+  <script src="js/mobile-drawer.js"></script>
   <script src="js/app.js"></script>
   <script>
     // Offline: guarda o site no aparelho (sw.js). Só em http(s), nunca em file://

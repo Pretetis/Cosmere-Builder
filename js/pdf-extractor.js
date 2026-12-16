@@ -311,6 +311,65 @@ var PdfExtractor = (function () {
       .replace(/Licenciado para[^\n]*\n?/g, ' ');
   }
 
+  // ------------------------------------------------------------------
+  // Dados pessoais da marca d'água da loja (nome, e-mail e CPF de quem comprou o
+  // livro). Nunca podem chegar às descrições, às fichas nem ao localStorage.
+  // Separadores tolerados entre os dígitos: espaço, quebra de linha, marcas de
+  // página/coluna (\f, \u000e) e os pontos/traço do CPF.
+  // ------------------------------------------------------------------
+  const PRIVACY_V = 2;   // subir quando as regras abaixo mudarem: os livros guardados são limpos de novo
+  const SEP = '[\\s.\\u000e\\f\\-–]*';
+  const CPF_LABELED_RE = new RegExp(`\\bC\\s?P\\s?F\\b[\\s:.\\u000e\\f]*(?:n[ºo°.]*\\s*)?\\d{3}${SEP}\\d{3}${SEP}\\d{3}${SEP}\\d{2}(?!\\d)`, 'gi');
+  const CPF_SHAPE_RE   = /(?<![\d.])\d{3}[ \t]*\.[ \t]*\d{3}[ \t]*\.[ \t]*\d{3}[ \t]*[-–][ \t]*\d{2}(?![\d])/g;
+  const CPF_LOOSE_RE   = /(?<![\d.,])\d{3}[ \t.\u000e\f]+\d{3}[ \t.\u000e\f]+\d{3}[ \t]*[-–][ \t]*\d{2}(?!\d)/g;
+  const ELEVEN_RE      = /(?<!\d)\d{11}(?!\d)/g;
+  const EMAIL_RE       = /[\w.+-]+\s?@\s?[\w-]+(?:\.[\w-]+)+/g;
+  const LICENSE_RE     = /(?:Licenciad[oa]\s+(?:para|a)|Licensed\s+to|Prepared\s+(?:exclusively\s+)?for|Este\s+(?:PDF|arquivo|material)\s+(?:foi\s+)?(?:licenciado|preparado|adquirido)[^\n]*?\bpor)\b[^\n]*/gi;
+
+  // Nomes do dono tirados da própria marca d'água ("Licenciado para Fulano de Tal (…)")
+  // para apagar também onde aparecem soltos. Só em memória, nunca guardados.
+  function learnOwners(text) {
+    const names = new Set();
+    const re = /(?:Licenciad[oa]\s+(?:para|a)|Licensed\s+to|Prepared\s+(?:exclusively\s+)?for)\s+([^\n(·|,<]{3,60}?)\s*(?=[(·|,<]|\n|$|\S+@)/gi;
+    let m;
+    while ((m = re.exec(text))) {
+      const n = m[1].replace(/\s+/g, ' ').trim();
+      // Nome de uma palavra só poderia apagar palavras das regras: fica só nome composto
+      if (/\S+\s+\S+/.test(n) && !/@/.test(n)) names.add(n);
+    }
+    return [...names];
+  }
+
+  function scrubPersonal(text, owners = []) {
+    if (!text) return text;
+    let t = String(text)
+      .replace(LICENSE_RE, ' ')
+      .replace(CPF_LABELED_RE, ' ')
+      .replace(CPF_SHAPE_RE, ' ')
+      .replace(CPF_LOOSE_RE, ' ')
+      .replace(ELEVEN_RE, ' ')
+      .replace(EMAIL_RE, ' ')
+      .replace(/\bC\.?P\.?F\.?(?=[\s:.]|$)[:\s]*/g, ' ');
+    for (const n of owners) {
+      const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      t = t.replace(new RegExp(esc, 'gi'), ' ');
+    }
+    // Sobras da marca d'água: "( )", "·" soltos e espaços duplicados
+    return t.replace(/\(\s*\)/g, '').replace(/[ \t]+·[ \t]*(?=\n|$)/g, '').replace(/[ \t]{2,}/g, ' ').replace(/ +\n/g, '\n');
+  }
+
+  // Limpa recursivamente os textos de um registro de livro (descrições e básicas)
+  function scrubEntry(obj, owners) {
+    if (typeof obj === 'string') return scrubPersonal(obj, owners);
+    if (Array.isArray(obj)) return obj.map(v => scrubEntry(v, owners));
+    if (obj && typeof obj === 'object') {
+      const out = {};
+      for (const [k, v] of Object.entries(obj)) out[k] = scrubEntry(v, owners);
+      return out;
+    }
+    return obj;
+  }
+
   function stripPageArtifacts(text) {
     return stripPtFooters(text)
       // Rodapés do Mistborn Handbook: "Chapter 4: Heroic Paths 82" / "82 Chapter 4: …",
@@ -1156,6 +1215,15 @@ var PdfExtractor = (function () {
         localStorage.removeItem(STORAGE_KEY_EN);
         writeStore(store);
       }
+      // Livros guardados antes da limpeza atual (ou vindos de backup) passam pela
+      // limpeza de dados pessoais uma vez; a marca PRIVACY_V evita repetir
+      let dirty = false;
+      for (const [k, e] of Object.entries(store)) {
+        if (!e || e.privacy === PRIVACY_V) continue;
+        store[k] = { ...e, descriptions: scrubEntry(e.descriptions || {}), basics: e.basics ? scrubEntry(e.basics) : e.basics, privacy: PRIVACY_V };
+        dirty = true;
+      }
+      if (dirty) { try { writeStore(store); } catch (_) { /* sem espaço: segue limpo só na memória */ } }
       return store;
     } catch (_) {
       return {};
@@ -1171,7 +1239,7 @@ var PdfExtractor = (function () {
   }
 
   function makeEntry(book, lang, descriptions, extra = {}) {
-    return { book, lang, ...extra, count: Object.keys(descriptions).filter(k => !k.includes("|")).length, loadedAt: new Date().toISOString(), descriptions };
+    return { book, lang, ...extra, privacy: PRIVACY_V, count: Object.keys(descriptions).filter(k => !k.includes("|")).length, loadedAt: new Date().toISOString(), descriptions };
   }
 
   function entryLabel(e) {
@@ -1227,9 +1295,9 @@ var PdfExtractor = (function () {
 
     // Marca d'água da loja (CPF e "Licenciado para …") sai antes de tudo: além de
     // atrapalhar a leitura, é dado pessoal e não pode parar nas fichas
-    const marked = (await extractFullText(file, onProgress))
-      .replace(/CPF\s*\d{3}\.\d{3}\.\d{3}-\d{2}[ \t]*/g, '')
-      .replace(/Licenciado para[^\n]*/g, '');
+    const raw    = await extractFullText(file, onProgress);
+    const owners = learnOwners(raw);
+    const marked = scrubPersonal(raw, owners);
     const text  = stripMarks(marked);
     const lang  = detectLang(text);
     const book  = detectBook(text);
@@ -1245,8 +1313,10 @@ var PdfExtractor = (function () {
     // vêm das habilidades básicas (extractBasics), então os nós raiz ficam fora
     const names        = getAllSkillNames(lang, book).filter(n => !iconless || !/^(?:Alomancia|Feruqu[ie]mia) de /.test(n));
     const descText     = iconless ? stripMarks(dropSummaryColumns(bullets(marked))) : body;
-    const descriptions = buildDescriptions(descText, names, lang, { iconless });
-    const basics       = extractBasics(body, lang, book);
+    // Segunda passada no resultado: o que escapou da primeira (texto partido entre
+    // colunas, por exemplo) não chega ao localStorage
+    const descriptions = scrubEntry(buildDescriptions(descText, names, lang, { iconless }), owners);
+    const basics       = scrubEntry(extractBasics(body, lang, book), owners);
 
     const store = readStore();
     store[`${book}-${lang}`] = makeEntry(book, lang, descriptions, { basics });
@@ -1321,8 +1391,10 @@ var PdfExtractor = (function () {
     let books = 0;
     for (const [id, e] of Object.entries(payload.livros)) {
       if (!e || typeof e.descriptions !== 'object' || !LANG_LABEL[e.lang]) continue;
-      store[id] = makeEntry(e.book, e.lang, e.descriptions, {
-        basics: e.basics || {},
+      // Backup feito antes da limpeza pode trazer CPF/e-mail: limpa ao importar
+      // (makeEntry já marca como limpo, então o readStore não passaria de novo).
+      store[id] = makeEntry(e.book, e.lang, scrubEntry(e.descriptions), {
+        basics: scrubEntry(e.basics || {}),
         ...(e.auto ? { auto: true, source: e.source, complete: !!e.complete } : {}),
       });
       books++;
@@ -1469,5 +1541,5 @@ var PdfExtractor = (function () {
 
   return { loadAndApply, processFile, clearDescriptions, hasStoredDescriptions,
            listBooks, removeBook, exportBackup, importBackup,
-           translatorStatus, translateBook, getBasicAbility };
+           translatorStatus, translateBook, getBasicAbility, scrubPersonal };
 })();
