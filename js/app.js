@@ -155,6 +155,10 @@ const App = (() => {
       rompeCeuCanone: null,     // true = segue o Cânone, false = não segue, null = não perguntado
       purpose: '', obstacle: '', // Propósito e Obstáculo (cap. 8)
       equipment: '', // Equipamento: texto livre, um item por linha
+      background: '', // Histórico e experiências: texto livre
+      expertises: [],           // especialidades: [{ name, kind }] (js/expertises.js)
+      gear: [],                 // armas e armaduras: [{ id, kind, name, dmg, skill, range, traits, deflect, equipped }]
+      firstIdeal: null,         // objetivo "Dizer o Primeiro Ideal": { marks, done } (null = save antigo, Surtos já liberados)
       goals: [],                // objetivos pessoais: [{ id, name, reward, done, marks: [{ done, note }] x3 }]
       metalGoalMarks: {},       // marcos dos objetivos Metalnascidos, por árvore de Arte
       planned: [],              // talentos planejados para depois (js/planner.js)
@@ -333,22 +337,31 @@ const App = (() => {
     return !!(key && state.unlockedSkills.has(key.id));
   }
 
+  // Deflexão: a armadura vestida (só uma vale por vez) + Bênção da Fortitude (Kandra)
+  function getDeflect() {
+    const worn = (state.profile.gear || []).filter(g => g.kind === 'armadura' && g.equipped);
+    let d = worn.reduce((m, g) => Math.max(m, Number(g.deflect) || 0), 0);
+    if (state.profile.race === 'kandra' && state.profile.kandraBlessing === 'fortitude') d += 1;
+    return d;
+  }
+
   // ---- ESTATÍSTICAS DERIVADAS ----
   function getDerivedStats() {
     const a = effectiveAttributes();
     const p = state.profile;
 
+    // Tabelas do cap. 3 (quadrados de 1,5 m). Carregar = metade de Levantar.
     const ATTR_TABLE = {
-      0: { recDie: '1d4',  senses: '1,5m (1q)', mov: '6m (4q)',   lift: '50kg' },
-      1: { recDie: '1d6',  senses: '3m (2q)',   mov: '7,5m (7q)', lift: '100kg' },
-      2: { recDie: '1d6',  senses: '3m (2q)',   mov: '7,5m (7q)', lift: '100kg' },
-      3: { recDie: '1d8',  senses: '6m (4q)',   mov: '9m (6q)',   lift: '250kg' },
-      4: { recDie: '1d8',  senses: '6m (4q)',   mov: '9m (6q)',   lift: '250kg' },
-      5: { recDie: '1d10', senses: '15m (10q)', mov: '12m (8q)',  lift: '500kg' },
-      6: { recDie: '1d10', senses: '15m (10q)', mov: '12m (8q)',  lift: '500kg' },
-      7: { recDie: '1d12', senses: '30m (20q)', mov: '18m (12q)', lift: '2500kg' },
-      8: { recDie: '1d12', senses: '30m (20q)', mov: '18m (16q)', lift: '2500kg' },
-      9: { recDie: '1d20', senses: '30m (20q)', mov: '24m (16q)', lift: '5000kg' }
+      0: { recDie: '1d4',  senses: '1,5m (1q)', mov: '6m (4q)',    lift: '50kg',   carry: '25kg' },
+      1: { recDie: '1d6',  senses: '3m (2q)',   mov: '7,5m (5q)',  lift: '100kg',  carry: '50kg' },
+      2: { recDie: '1d6',  senses: '3m (2q)',   mov: '7,5m (5q)',  lift: '100kg',  carry: '50kg' },
+      3: { recDie: '1d8',  senses: '6m (4q)',   mov: '9m (6q)',    lift: '250kg',  carry: '125kg' },
+      4: { recDie: '1d8',  senses: '6m (4q)',   mov: '9m (6q)',    lift: '250kg',  carry: '125kg' },
+      5: { recDie: '1d10', senses: '15m (10q)', mov: '12m (8q)',   lift: '500kg',  carry: '250kg' },
+      6: { recDie: '1d10', senses: '15m (10q)', mov: '12m (8q)',   lift: '500kg',  carry: '250kg' },
+      7: { recDie: '1d12', senses: '30m (20q)', mov: '18m (12q)',  lift: '2500kg', carry: '1250kg' },
+      8: { recDie: '1d12', senses: '30m (20q)', mov: '18m (12q)',  lift: '2500kg', carry: '1250kg' },
+      9: { recDie: '1d20', senses: 'Não afetados', mov: '24m (16q)', lift: '5000kg', carry: '2500kg' }
     };
 
     const safeAttr = (val) => Math.min(Math.max(val || 0, 0), 9);
@@ -391,7 +404,10 @@ const App = (() => {
       recDie: ATTR_TABLE[safeAttr(a.vontade)].recDie,
       senses: ATTR_TABLE[safeAttr(a.consciencia)].senses,
       movement: ATTR_TABLE[safeAttr(a.velocidade)].mov,
-      lifting: ATTR_TABLE[safeAttr(a.forca)].lift
+      lifting: ATTR_TABLE[safeAttr(a.forca)].lift,
+      carrying: ATTR_TABLE[safeAttr(a.forca)].carry,
+      unarmed: CosData.unarmedDamage(a.forca),
+      deflect: getDeflect(),
     };
   }
 
@@ -407,8 +423,10 @@ const App = (() => {
       ${stats.maxInvestiture > 0 ? `<div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:var(--color-Plasmador);"></span>Investidura</span> <strong class="stat-val" style="color:var(--color-Plasmador);">${stats.maxInvestiture}</strong></div>` : ''}
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#6dbf67;"></span>Movimento</span> <strong class="stat-val">${stats.movement}</strong></div>
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#b08ae0;"></span>Sentidos</span> <strong class="stat-val">${stats.senses}</strong></div>
-      <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#e0a84b;"></span>Carga</span> <strong class="stat-val">${stats.lifting}</strong></div>
+      <div class="stat-row" title="Levantar / Carregar"><span class="stat-label"><span class="stat-dot" style="background:#e0a84b;"></span>Carga</span> <strong class="stat-val">${stats.lifting} / ${stats.carrying}</strong></div>
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#5bc8c0;"></span>Recuperação</span> <strong class="stat-val">${stats.recDie}</strong></div>
+      <div class="stat-row" title="Armadura vestida (seção Armas e Armaduras)"><span class="stat-label"><span class="stat-dot" style="background:#9aa7b4;"></span>Deflexão</span> <strong class="stat-val">${stats.deflect}</strong></div>
+      <div class="stat-row" title="Dano do ataque desarmado (pela Força)"><span class="stat-label"><span class="stat-dot" style="background:#c98a6b;"></span>Desarmado</span> <strong class="stat-val">${stats.unarmed.replace(' impactante', '')}</strong></div>
     `;
   }
 
@@ -734,6 +752,85 @@ const App = (() => {
     return { can: true, reason: '' };
   }
 
+  // ---- REMOÇÃO EM CASCATA ----
+  // Quais talentos comprados ficariam sem pré-requisito se `skill` saísse.
+  // Os gratuitos (ancestralidade, poderes treinados) não entram: ficam onde estão.
+  function skillSupported(s, keep) {
+    const has = x => !!x && (keep.has(x.id) || state.grantedIds.has(x.id) || state.singerFreeIds.has(x.id));
+    if (CosData.isMetalSkill(s)) {
+      if (s.pool === 'path' && s.rank === 0) return true;
+      const key = metalbornKeySkill();
+      if (key && key.id !== s.id && !has(key)) return false;
+      if (s.isPower) return true;
+      const root = CosData.getRootMetalSkill(s.cls);
+      if (root && root.id !== s.id && !has(root)) return false;
+      return !s.deps.length || s.deps.some(d => has(CosData.findMetalSkillByName(d, s.cls)));
+    }
+    if (s.rank === 0) return true;
+    const pool = isRadiantSkill(s) ? CosData.RADIANT_SKILLS : isAdditionalSkill(s) ? CosData.ADDITIONAL_SKILLS : CosData.SKILLS;
+    const roots = pool.filter(x => x.cls === s.cls && x.rank === 0);
+    if (roots.length && !roots.some(has)) return false;
+    return !s.deps.length || s.deps.some(d => has(findDepSkill(s, d)));
+  }
+
+  function removalPlan(skill) {
+    const keep = new Set(state.unlockedSkills);
+    const dropOne = s => {
+      keep.delete(s.id);
+      if (!CosData.isMetalSkill(s) && !isRadiantSkill(s) && !isAdditionalSkill(s)) {
+        for (const sid of getSharedSkillIds(s.name)) keep.delete(sid);
+      }
+    };
+    dropOne(skill);
+    const plan = [];
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const id of [...keep]) {
+        if (state.grantedIds.has(id) || state.singerFreeIds.has(id)) continue;
+        const s = allSkillById(id);
+        if (!s || skillSupported(s, keep)) continue;
+        if (!state.freeUnlockedSkills.has(id)) plan.push(s);
+        dropOne(s);
+        changed = true;
+      }
+    }
+    return plan;
+  }
+
+  // Remove `skill` e os dependentes (folhas primeiro); devolve quantos saíram
+  async function removeWithDependents(skill) {
+    let pending = [...removalPlan(skill), skill];
+    let removed = 0;
+    for (let guard = 0; pending.length && guard < 400; guard++) {
+      const next = pending.find(s => !state.unlockedSkills.has(s.id) || canRemoveSkill(s).can);
+      if (!next) break;
+      pending = pending.filter(s => s !== next);
+      if (state.unlockedSkills.has(next.id) && await toggleSkill(next)) removed++;
+    }
+    if (pending.length) notify('Não deu para remover tudo: ' + pending.map(s => s.name).join(', '));
+    return removed;
+  }
+
+  function confirmDialog(title, html, okLabel = 'Confirmar') {
+    return new Promise(resolve => {
+      const el = document.createElement('div');
+      el.className = 'confirm-modal';
+      el.innerHTML = `<div class="confirm-card" role="dialog"><h3>${title}</h3><div class="confirm-body">${html}</div>
+        <div class="confirm-actions"><button class="btn" data-a="no">Cancelar</button><button class="btn danger" data-a="ok">${okLabel}</button></div></div>`;
+      document.body.appendChild(el);
+      requestAnimationFrame(() => el.classList.add('visible'));
+      const done = v => { el.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
+      const onKey = e => { if (e.key === 'Escape') done(false); };
+      document.addEventListener('keydown', onKey);
+      el.addEventListener('click', e => {
+        if (e.target === el) return done(false);
+        const a = e.target.closest('[data-a]')?.dataset.a;
+        if (a) done(a === 'ok');
+      });
+      el.querySelector('[data-a="ok"]').focus();
+    });
+  }
+
   // ---- MISTBORN: CAMINHOS METALNASCIDOS E ARTES METÁLICAS ----
   function metalbornPath() {
     const mb = state.profile.metalborn;
@@ -978,6 +1075,10 @@ const App = (() => {
 
       // Inverso do auto-grant: ao remover o ideal que libera o surto travado
       // pelo Cânone, o surto volta a 0 (senão sobram ranks pagos num surto travado)
+      if (radiant && skill.rank === 0 && state.profile.firstIdeal) {
+        state.profile.firstIdeal = { marks: 0, done: false };
+        state.radiantPericias = {};
+      }
       if (radiant) {
         const rCls = state.profile.radiantClass;
         const isSegundo  = skill.name.includes('Segundo Ideal');
@@ -1128,7 +1229,15 @@ const App = (() => {
     // Action button
     let actionHtml = '';
     const goal = isPower ? goalNameForTree(skill.cls) : '';
-    if (isUnlocked) {
+    // Bloqueado só por dependentes? Oferece remover junto (mostra quais antes)
+    const cascade = isUnlocked && !checkRemove.can && !state.singerFreeIds.has(skill.id) && !(skill.grantedByAncestry && state.grantedIds.has(skill.id))
+      ? removalPlan(skill) : [];
+    if (isUnlocked && cascade.length) {
+      actionHtml = `<button class="modal-action-btn remove" id="modal-action" data-cascade="1">
+        ${isPower ? 'Desfazer Objetivo' : 'Remover Talento'} e mais ${cascade.length}
+      </button>
+      <div class="modal-action-reason cascade">${cascade.length > 1 ? 'Também saem' : 'Também sai'}: ${cascade.map(s => s.name).join(', ')}</div>`;
+    } else if (isUnlocked) {
       actionHtml = `<button class="modal-action-btn remove ${checkRemove.can ? '' : 'disabled'}" id="modal-action">
         ${isPower ? 'Desfazer Objetivo' : 'Remover Talento'}
       </button>`;
@@ -1221,11 +1330,22 @@ const App = (() => {
     const actionBtn = document.getElementById('modal-action');
     if (actionBtn && !actionBtn.classList.contains('disabled')) {
       actionBtn.addEventListener('click', async () => {
+        if (actionBtn.dataset.cascade) {
+          const ok = await confirmDialog(`Remover ${skill.name}?`,
+            `<p>Estes talentos dependem dele e também vão sair:</p><ul>${cascade.map(s => `<li>${s.name} <small>${s.cls}</small></li>`).join('')}</ul><p class="confirm-note">Os pontos voltam para você. Dá para desfazer com Ctrl+Z.</p>`,
+            `Remover ${cascade.length + 1}`);
+          if (!ok) return;
+          const n = await removeWithDependents(skill);
+          if (n) { hideSkillModal(); rebuildTree(true); renderSidebar(); renderClassTabs(); notify(`${n} talento${n > 1 ? 's removidos' : ' removido'}.`); }
+          return;
+        }
+        const buying = !state.unlockedSkills.has(skill.id);
         const success = await toggleSkill(skill);
         if (success) {
           hideSkillModal();
           rebuildTree(true);
           renderSidebar();
+          if (buying) celebrateUnlock(skill.id);
         }
       });
     }
@@ -1263,6 +1383,8 @@ const App = (() => {
     renderSettingBadge();
     renderTalents();
     Planner.render();
+    Expertises.render();
+    Gear.render();
     renderPortrait();
     // Update race display label in sidebar
     const raceLabel = document.getElementById('char-race-display');
@@ -1277,7 +1399,36 @@ const App = (() => {
       nameInput.value = state.profile.name;
     }
     renderTestMode();
+    LevelUp.refresh();
     History.record();
+  }
+
+  // Abre a seção da barra lateral (no celular, a aba da gaveta), expande e destaca
+  function revealSection(id) {
+    const sec = document.getElementById(id);
+    if (!sec) return;
+    if (document.body.classList.contains('sidebar-closed')) document.getElementById('sidebar-reopen')?.click();
+    MobileDrawer.showSection(id);
+    sec.classList.remove('collapsed');
+    setTimeout(() => {
+      sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      sec.classList.remove('section-flash');
+      void sec.offsetWidth;
+      sec.classList.add('section-flash');
+    }, 60);
+  }
+
+  // Saldos para a lista "falta distribuir" do LevelUp
+  function levelBudget() {
+    const b = getPointBudget();
+    const flex = b.flex > 0;
+    return {
+      attr: Math.max(0, getAttrPointsRemaining()),
+      pericia: Math.max(0, flex ? b.pericia : getPericiaPointsRemaining()),
+      talento: Math.max(0, flex ? b.talento : getTalentPointsRemaining()),
+      flex: flex ? Math.max(0, b.flexLeft) : 0,
+      expertise: Math.max(0, Expertises.pending()),
+    };
   }
 
   // ---- RENDER TALENTS ----
@@ -1889,8 +2040,8 @@ const App = (() => {
     state.profile.rompeCeuCanone = null;
     // Limpa surtos anteriores e concede 1 rank gratuito em cada surto da nova ordem
     state.radiantPericias = {};
-    const surgeKeys = CosData.RADIANT_CLASS_PERICIAS[cls] || [];
-    for (const k of surgeKeys) state.radiantPericias[k] = 1;
+    // Os Surtos chegam ao dizer o Primeiro Ideal (objetivo com 3 marcos)
+    state.profile.firstIdeal = { marks: 0, done: false };
 
     hideRadiantWheel();
 
@@ -2317,7 +2468,7 @@ const App = (() => {
         div.className = 'pericia-item' + (canoneBlocked ? ' canone-surge-locked' : '');
         div.innerHTML = `
           <span class="pericia-name" style="color:${canoneBlocked ? '#666' : clsColor(cls)}">
-            ${info.name}${canoneBlocked ? ' <span class="canone-lock-badge" title="Bloqueado pelo Cânone">🔒</span>' : ''}
+            ${info.name}${canoneBlocked ? ` <span class="canone-lock-badge" title="${awaitingFirstIdeal() ? 'Chega ao dizer o Primeiro Ideal' : 'Bloqueado pelo Cânone'}">🔒</span>` : ''}
           </span>
           <div class="pericia-controls-new">
             ${createSpheres(rank, key, true, color, canoneBlocked)}
@@ -2367,6 +2518,10 @@ const App = (() => {
         const isMetal = btn.dataset.rad === 'metal';
         const canoneBlocked = btn.dataset.canoneLocked === 'true';
 
+        if (canoneBlocked && awaitingFirstIdeal()) {
+          notify('Os Surtos chegam ao dizer o Primeiro Ideal: conclua o objetivo em "Objetivos e Marcos".');
+          return;
+        }
         if (canoneBlocked) {
           const cls = state.profile.radiantClass;
           if (cls === 'Pulverizador') notify('Surto bloqueado pelo Cânone — desbloqueie o Segundo Ideal primeiro.');
@@ -2751,8 +2906,35 @@ const App = (() => {
   }
 
   // Retorna true se o surto (chave) está bloqueado pelo Cânone no momento
+  // Primeiro Ideal (cap. 5): o talento não dá os Surtos na hora; eles chegam ao
+  // concluir o objetivo "Dizer o Primeiro Ideal" (Objetivos e Marcos).
+  function awaitingFirstIdeal() {
+    const fi = state.profile.firstIdeal;
+    return !!(state.profile.radiantClass && fi && !fi.done);
+  }
+  function firstIdealRoot() {
+    const cls = state.profile.radiantClass;
+    return cls ? CosData.RADIANT_SKILLS.find(s => s.cls === cls && s.rank === 0) : null;
+  }
+  async function speakFirstIdeal() {
+    const fi = state.profile.firstIdeal, cls = state.profile.radiantClass, root = firstIdealRoot();
+    if (!fi || fi.done || !root || !state.unlockedSkills.has(root.id)) return false;
+    fi.done = true;
+    fi.marks = 3;
+    for (const k of CosData.RADIANT_CLASS_PERICIAS[cls] || []) {
+      if (!isCanoneLockedSurge(k)) state.radiantPericias[k] = Math.max(1, state.radiantPericias[k] || 0);
+    }
+    const color = clsColor(cls) || '#d4a853';
+    const glyphSrc = coloredSvgSrc(_wheelSvgCache[WHEEL_SVG_MAP[cls]] || null, color) || (WHEEL_SVG_MAP[cls] || '');
+    renderSidebar(); rebuildTree(true);
+    await _showOathAnimation(cls, color, glyphSrc);
+    notify(`Primeiro Ideal dito: os Surtos de ${cls} estão liberados.`);
+    return true;
+  }
+
   function isCanoneLockedSurge(key) {
     const cls = state.profile.radiantClass;
+    if (awaitingFirstIdeal()) return true;
     if (cls === 'Pulverizador' && state.profile.pulverizadorCanone === true) {
       if (key === 'divisao') {
         const seg = CosData.findRadiantSkillByName('Segundo Ideal (Pulverizador)', 'Pulverizador');
@@ -2960,7 +3142,7 @@ const App = (() => {
     // Saves antigos não têm cenário: são do Cosmere (Stormlight)
     state.profile = { ...state.profile, radiantClassLocked: false, ancestryClass: null,
       setting: 'stormlight', era: 'livre', kandraBlessing: null, metalborn: null, spikes: [],
-      purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {}, planned: [], ...data.profile };
+      purpose: '', obstacle: '', equipment: '', background: '', expertises: [], gear: [], firstIdeal: null, goals: [], metalGoalMarks: {}, planned: [], ...data.profile };
     state.attributes = { ...state.attributes, ...data.attributes };
     state.pericias = { ...state.pericias, ...data.pericias };
     state.radiantPericias = { ...state.radiantPericias, ...data.radiantPericias };
@@ -3045,7 +3227,7 @@ const App = (() => {
   function resetProfile() {
     state.profile = { name: '', race: 'human', level: 1, setting: state.profile.setting || 'stormlight', era: 'livre',
       kandraBlessing: null, metalborn: null, spikes: [], radiantClass: null, radiantClassLocked: false, ancestryClass: null,
-      pulverizadorCanone: null, rompeCeuCanone: null, purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {}, planned: [] };
+      pulverizadorCanone: null, rompeCeuCanone: null, purpose: '', obstacle: '', equipment: '', background: '', expertises: [], gear: [], firstIdeal: null, goals: [], metalGoalMarks: {}, planned: [] };
     state.attributes = { forca:0, velocidade:0, intelecto:0, vontade:0, consciencia:0, presenca:0 };
     initPericias();
     state.unlockedSkills = new Set();
@@ -3406,7 +3588,7 @@ const App = (() => {
         state.activeClass = '_all';
         // A ficha PDF não guarda os campos do Mistborn: mantém o cenário atual
         Object.assign(state.profile, { setting: CosData.getSetting(), era: 'livre', kandraBlessing: null, metalborn: null, spikes: [],
-          purpose: '', obstacle: '', equipment: '', goals: [], metalGoalMarks: {} });
+          purpose: '', obstacle: '', equipment: '', background: '', expertises: [], gear: [], firstIdeal: null, goals: [], metalGoalMarks: {} });
         state.metalPericias = { alomancia: 0, feruquimia: 0 };
         state.grantedIds = new Set();
         applySetting(state.profile.setting);
@@ -3444,7 +3626,9 @@ const App = (() => {
       race: state.profile.race || 'human',
       era: state.profile.era || 'livre',
       kandraBlessing: state.profile.kandraBlessing || 'consciencia',
+      background: state.profile.background || '',
     };
+    const escText = t => String(t ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 
     const isNew = !canCancel;
     const mist = isMistbornActive();
@@ -3479,6 +3663,12 @@ const App = (() => {
             <div class="pm-section-title">Nome do Personagem</div>
             <input class="pm-name-input" id="pm-name-input" type="text"
               placeholder="Digite o nome..." value="${_profileDraft.name}" maxlength="40" autocomplete="off">
+          </div>
+
+          <div class="pm-section">
+            <div class="pm-section-title">Histórico e experiências <small class="pm-optional">opcional</small></div>
+            <textarea class="pm-name-input pm-background-input" id="pm-background-input" rows="4"
+              placeholder="De onde veio, o que viveu, em que trabalhou, o que o trouxe até aqui...">${escText(_profileDraft.background)}</textarea>
           </div>
 
           ${mist ? `
@@ -3541,6 +3731,7 @@ const App = (() => {
       nameEl.select();
       nameEl.addEventListener('input', e => { _profileDraft.name = e.target.value; });
     }
+    document.getElementById('pm-background-input')?.addEventListener('input', e => { _profileDraft.background = e.target.value; });
 
     // Race card clicks (apenas na criação — na edição não há cards)
     if (isNew) {
@@ -3615,6 +3806,7 @@ const App = (() => {
   function applyProfile(draft) {
     const prevRace = state.profile.race;
     state.profile.name = draft.name.trim();
+    if (draft.background !== undefined) state.profile.background = draft.background;
     state.profile.race = draft.race;
     if (draft.era !== undefined) state.profile.era = draft.era;
     state.profile.kandraBlessing = draft.race === 'kandra' ? draft.kandraBlessing : null;
@@ -3782,7 +3974,11 @@ const App = (() => {
 
     // Submódulos da barra lateral (arquivos próprios): recebem o estado e o que precisam do app
     Hemalurgy.init({ state, isMistbornActive, getDefenses, renderSidebar, notify });
-    Goals.init({ state, isMistbornActive, toggleAndRefresh, notify });
+    Goals.init({ state, isMistbornActive, toggleAndRefresh, notify, firstIdealRoot, speakFirstIdeal, clsColor });
+    Expertises.init({ state, effectiveAttributes, onChange: renderSidebar });
+    Gear.init({ state, effectiveAttributes, onChange: renderSidebar });
+    LevelUp.init({ state, budget: levelBudget, derivedStats: getDerivedStats, testMode: isTestMode, goTo: revealSection });
+    MobileDrawer.init({ onResize: () => window.dispatchEvent(new Event('resize')) });
     MetalTable.init({ state, notify, eraBlockReason, races: RACES, clsColor, renderSidebar, renderClassTabs, triggerTabSlide, rebuildTree });
     Planner.init({ state, skillById: allSkillById, findDep: findDepSkill, reqLines: buildReqLines,
       talentsLeft: getTalentPointsRemaining, goTo: goToSkill, clsColor, notify, refresh: renderSidebar });
@@ -3843,7 +4039,7 @@ const App = (() => {
       getBasicAbilities,
       notify,
     });
-    document.getElementById('btn-themed-sheet')?.addEventListener('click', () => ThemedSheet.open());
+    document.getElementById('btn-themed-sheet')?.addEventListener('click', () => ThemedSheet.preview());
 
     // Bind UI
     bindUI();
@@ -3895,23 +4091,12 @@ const App = (() => {
       const file = e.target.files?.[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = ev => {
-        // Redimensiona para max 400px antes de armazenar (economiza espaço no localStorage)
-        const img = new Image();
-        img.onload = () => {
-          const MAX = 400;
-          let w = img.naturalWidth, h = img.naturalHeight;
-          if (w > MAX || h > MAX) {
-            if (w >= h) { h = Math.round(h * MAX / w); w = MAX; }
-            else        { w = Math.round(w * MAX / h); h = MAX; }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w; canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          state.profile.portrait = canvas.toDataURL('image/jpeg', 0.8);
-          renderPortrait();
-        };
-        img.src = ev.target.result;
+      // Abre o recorte para enquadrar o rosto (4:5); "Imagem inteira" mantém sem cortar
+      reader.onload = async ev => {
+        try {
+          const out = await PortraitCrop.open(ev.target.result);
+          if (out) { state.profile.portrait = out; renderPortrait(); renderSidebar(); }
+        } catch (_) { notify('Não deu para abrir essa imagem.'); }
       };
       reader.readAsDataURL(file);
       // Reset input so same file can be re-selected
@@ -3944,6 +4129,11 @@ const App = (() => {
     document.getElementById('goals-toggle')?.addEventListener('click', () => {
       document.getElementById('goals-section')?.classList.toggle('collapsed');
     });
+    for (const id of ['expertise', 'gear']) {
+      document.getElementById(`${id}-toggle`)?.addEventListener('click', () => {
+        document.getElementById(`${id}-section`)?.classList.toggle('collapsed');
+      });
+    }
 
     // Credits modal
     const creditsOverlay = document.getElementById('credits-modal');
@@ -3977,9 +4167,11 @@ const App = (() => {
       }
 
       if (state.profile.level < 30) {
+        const from = state.profile.level, before = getDerivedStats();
         state.profile.level++;
         renderSidebar();
         rebuildTree(true);
+        LevelUp.start(from, state.profile.level, before);
       }
     });
 
@@ -4183,9 +4375,16 @@ const App = (() => {
 
   // toggleSkill/canUnlock ficam expostos para testes e scripts de console
   async function toggleAndRefresh(skill) {
+    const buying = !state.unlockedSkills.has(skill.id);
     const ok = await toggleSkill(skill);
-    if (ok) { rebuildTree(true); renderSidebar(); renderClassTabs(); }
+    if (ok) { rebuildTree(true); renderSidebar(); renderClassTabs(); if (buying) celebrateUnlock(skill.id); }
     return ok;
+  }
+
+  // Luz correndo até o talento recém-comprado (pulado com "reduzir movimento")
+  function celebrateUnlock(id) {
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    requestAnimationFrame(() => SkillRenderer.celebrate && SkillRenderer.celebrate(id));
   }
 
   return { init, state, exportToSheet: PdfExport.exportToSheet, toggleSkill: toggleAndRefresh, canUnlock: canUnlockAny, showSkill: showSkillModal, goToSkill };

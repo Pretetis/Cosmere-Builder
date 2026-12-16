@@ -232,11 +232,30 @@ const ThemedSheet = (() => {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   // Texto do livro → parágrafos HTML (o texto vem do PDF do próprio usuário)
-  const paras = txt => String(txt || '').trim().split(/\n\s*\n/)
+  // Última barreira contra a marca d'água do livro (nome, e-mail, CPF de quem comprou)
+  const safeText = txt => (typeof PdfExtractor !== 'undefined' && PdfExtractor.scrubPersonal ? PdfExtractor.scrubPersonal(String(txt || '')) : String(txt || ''));
+  const paras = txt => safeText(txt).trim().split(/\n\s*\n/)
     .map(p => `<p>${esc(p.replace(/\s*\n\s*/g, ' '))}</p>`).join('');
 
+  // Quadro de baixo da pág. 2: o histórico do personagem (texto do jogador) e as
+  // pautas de anotações no espaço que sobra. Texto longo fica menor; o quadro
+  // nunca passa de ~62 mm para não empurrar o resto da página.
+  function notesCardHtml(p, baseMm) {
+    const bg = String(p.background || '').trim();
+    if (!bg) return `<div class="card" style="margin-top:3mm;padding:2.5mm 3mm"><h2>Anotações</h2><div class="lines" style="height:${baseMm}mm"></div></div>`;
+    const len = bg.length;
+    const pt = len > 1400 ? 6 : len > 700 ? 6.6 : 7.2;
+    const perLine = Math.round(125 * 7.2 / pt);
+    const lines = bg.split(/\n+/).reduce((n, par) => n + Math.max(1, Math.ceil(par.length / perLine)), 0);
+    const textMm = Math.min(52, lines * pt * 0.47);
+    const rest = Math.max(11.2, baseMm - textMm);
+    return `<div class="card notes-bg" style="margin-top:3mm;padding:2.5mm 3mm"><h2>Histórico e Anotações</h2>
+      <div class="bg-text" style="font-size:${pt}pt">${bg.split(/\n+/).map(par => `<p>${esc(par)}</p>`).join('')}</div>
+      <div class="lines" style="height:${rest.toFixed(1)}mm"></div></div>`;
+  }
+
   const firstSentence = (txt, max = 170) => {
-    const t = String(txt || '').replace(/\s+/g, ' ').trim();
+    const t = safeText(txt).replace(/\s+/g, ' ').trim();
     const m = t.match(/^.{20,}?[.!?](\s|$)/);
     const s = m ? m[0].trim() : t;
     return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
@@ -684,7 +703,11 @@ const ThemedSheet = (() => {
     const poField = (label, txt) => `<div class="po-f${txt ? '' : ' blank'}"><span>${label}</span>${txt ? `<p>${esc(txt)}</p>` : ''}</div>`;
     const purposeHtml = `<div class="card side spo"><h2>Propósito e Obstáculo</h2>${poField('Propósito', (p.purpose || '').trim())}${poField('Obstáculo', (p.obstacle || '').trim())}</div>`;
     // Equipamento: um item por linha do builder, escrito sobre as pautas; o resto fica em branco
-    const equip = String(p.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+    const gearLines = typeof Gear === 'undefined' ? [] : [
+      ...Gear.armor().map(g => `${g.name} — Deflexão ${g.deflect}${g.equipped ? ' (vestida)' : ''}${g.traits ? ` · ${g.traits}` : ''}`),
+      ...Gear.weapons().slice(2).map(w => `${w.name} ${w.attack} · ${w.dmg}${w.traits ? ` · ${w.traits}` : ''}`),
+    ];
+    const equip = [...gearLines, ...String(p.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean)];
     const equipHtml = `<div class="card side big equip"${equip.length > 3 ? ` style="flex-grow:${(1.4 + Math.min(equip.length - 3, 9) * .22).toFixed(2)}"` : ''}><h2>Equipamento</h2><div class="lines${equip.length > 9 ? ' many' : ''}">${equip.map(t => `<div class="eq">${esc(t)}</div>`).join('')}</div></div>`;
     // Estacas hemalúrgicas: as cravadas aparecem preenchidas; o resto fica para anotar (até 3)
     const spikeEffect = CosData.spikeEffectLabel;
@@ -724,7 +747,24 @@ const ThemedSheet = (() => {
         ${trees.some(t => t.art === 'allo') ? '<div class="field"><span>Frascos</span><b></b></div>' : ''}
         ${trees.some(t => t.art === 'feru') ? '<div class="field"><span>Mentemetais</span><b></b></div>' : ''}
       </div>` : `
-      <div class="card spren"><h2>Expertises</h2><div class="lines" style="height:22mm"></div></div>`;
+      ${expCard(22)}`;
+
+    // Especialidades: escritas no cartão (as culturais primeiro); vazio vira pauta
+    const exps = typeof Expertises !== 'undefined' ? Expertises.sheetList() : [];
+    const expText = exps.slice().sort((x, y) => (x.kind === 'cultural' ? 0 : 1) - (y.kind === 'cultural' ? 0 : 1))
+      .map(e => e.kind === 'cultural' ? esc(e.name) : `${esc(e.name)} <small>(${esc(e.label.toLowerCase())})</small>`).join(', ');
+    const expCard = h => exps.length
+      ? `<div class="card spren exps"><h2>Especialidades</h2><p class="exp-txt">${expText}</p></div>`
+      : `<div class="card spren"><h2>Especialidades</h2><div class="lines" style="height:${h}mm"></div></div>`;
+    // Ataques: armas da barra lateral (até 2) + desarmado; o resto fica para escrever
+    const weps = typeof Gear !== 'undefined' ? Gear.weapons() : [];
+    const shownWeps = weps.slice(0, 2);
+    const atkRows = [
+      ...shownWeps.map(w => `<tr><td><b>${esc(w.name)}</b> <span class="atk">${esc(w.attack)}</span>${w.expert ? ' <small class="xp">perito</small>' : ''}</td><td>${esc(w.skillName)}</td><td>${esc(w.dmg)}</td><td>${esc(w.range)}</td><td>${esc(w.traits)}</td></tr>`),
+      `<tr><td>Desarmado</td><td>Atletismo</td><td>${esc(stats.unarmed || '')}</td><td>Corpo a corpo</td><td></td></tr>`,
+    ];
+    if (!shownWeps.length) atkRows.unshift('<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>');
+    const moreWeps = weps.length > shownWeps.length ? `<div class="atk-more">+${weps.length - shownWeps.length} arma${weps.length - shownWeps.length > 1 ? 's' : ''} no Equipamento</div>` : '';
 
     const inv = stats.maxInvestiture > 0;
     // Foco e Investidura: um quadrado por ponto para marcar o gasto (raramente passa de 10)
@@ -799,7 +839,7 @@ ${CSS}
       <div><span>Sentidos</span><b>${esc(stats.senses)}</b></div>
       <div><span>Carga</span><b>${esc(stats.lifting)}</b></div>
       <div><span>Recuperação</span><b>${esc(stats.recDie)}</b></div>
-      <div><span>Deflexão</span><b></b></div>
+      <div><span>Deflexão</span><b>${stats.deflect ? stats.deflect : ''}</b></div>
       <div><span>${scad ? 'Dinheiro' : 'Esferas'}</span><b></b></div>
     </div>
   </div>
@@ -819,15 +859,15 @@ ${CSS}
   <div class="card" style="margin-top:3mm;padding:2.5mm 3mm">
     <table class="attacks">
       <tr><th>Arma / Ataque</th><th>Perícia</th><th>Dano</th><th>Alcance</th><th>Traços</th></tr>
-      <tr><td>&nbsp;</td><td></td><td></td><td></td><td></td></tr>
-    </table>
+      ${atkRows.join('')}
+    </table>${moreWeps}
   </div>
   <div class="bottom${radiantCls ? ' radiant' : ''}">
-    ${radiantCls ? `<div class="card spren"><h2>Expertises</h2><div class="lines" style="height:17mm"></div></div>` : ''}
+    ${radiantCls ? expCard(17) : ''}
     <div class="card spren injuries"><h2>Lesões</h2>
       <div class="hearts">${`<i class="glyph" style="--src:url(${base}svg/icones/heart.svg)"></i>`.repeat(5)}</div>
       <div class="lines" style="height:${radiantCls ? 11.4 : 5.8}mm"></div></div>
-    ${radiantCls ? '' : `<div class="card spren"><h2>Riqueza</h2><div class="lines" style="height:11.4mm"></div></div>`}
+    ${radiantCls ? '' : isMetal ? expCard(11.4) : `<div class="card spren"><h2>Riqueza</h2><div class="lines" style="height:11.4mm"></div></div>`}
   </div>
   <div class="foot"><span>Cosmere Builder · ficha não oficial</span><span class="pg">${esc(footer)}</span></div>
 </section>
@@ -850,7 +890,7 @@ ${CSS}
       ${equipHtml}
     </div>
   </div>
-  <div class="card" style="margin-top:3mm;padding:2.5mm 3mm"><h2>Anotações</h2><div class="lines" style="height:${radiantCls ? 30 : 40}mm"></div></div>
+  ${notesCardHtml(p, radiantCls ? 30 : 40)}
   <div class="foot"><span>Cosmere Builder · ficha não oficial</span><span class="pg">${esc(footer)}</span></div>
 </section>
 
@@ -963,6 +1003,7 @@ ${statsPageHtml(state, theme, base, radiantCls, trees, footer, hemaLayer('stats'
       var pg = p.querySelector('.pg');
       if (pg) pg.textContent = pg.textContent + ' · ' + (i + 1) + ' de ' + pages.length;
     });
+    window.SHEET_READY = true;
     if (window.AUTO_PRINT) setTimeout(function () { window.focus(); window.print(); }, 400);
   }
   // Mede só depois das fontes da ficha carregarem (com a fonte reserva o texto ocupa menos)
@@ -1146,6 +1187,11 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .attacks th { font: 700 6.5pt 'Cinzel', serif; letter-spacing: .1em; text-transform: uppercase; color: #fff; background: var(--order); padding: 1mm 1.5mm; text-align: left; }
 .attacks th:first-child { border-radius: 1.5mm 0 0 0; } .attacks th:last-child { border-radius: 0 1.5mm 0 0; }
 .attacks td { padding: 1.1mm 1.5mm; border-bottom: 1px solid var(--line); }
+.attacks .atk { font-weight: 700; color: var(--order-ink); }
+.attacks .xp { font-size: 6pt; color: var(--order); text-transform: uppercase; letter-spacing: .05em; }
+.atk-more { font-size: 6.5pt; color: var(--ash); margin-top: .8mm; }
+.exps .exp-txt { font-size: 7.6pt; line-height: 1.35; margin: 1mm 0 0; }
+.exps .exp-txt small { color: var(--ash); font-size: 6.4pt; }
 .foot { position: absolute; left: 11mm; right: 11mm; bottom: 4.5mm; display: flex; justify-content: space-between;
   font: 600 6.3pt 'Cinzel', serif; letter-spacing: .14em; color: var(--ash); text-transform: uppercase; }
 .oaths { display: grid; grid-template-columns: 1fr 1fr 1fr 1.9fr; gap: 2mm; margin-bottom: 4mm; }
@@ -1163,6 +1209,9 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 .p2 .side.big { flex-grow: 1.4; }
 .p2 .side .lines { flex: 1; height: auto !important; min-height: 0; }
 .p2 .side.sgoals { flex-shrink: 0; flex-basis: auto; }
+.notes-bg .bg-text { max-height: 52mm; overflow: hidden; font-family: 'Inter', sans-serif; line-height: 1.38; color: var(--ink);
+  column-rule: 1px solid var(--line); margin-bottom: 1mm; }
+.notes-bg .bg-text p { margin: 0 0 1mm; text-align: justify; hyphens: auto; }
 .p2 .side.spo { flex-shrink: 0; flex-basis: auto; flex-grow: 0; }
 .spo .po-f { border-bottom: 1px solid var(--line); padding: .8mm 0 1mm; }
 .spo .po-f span { display: block; font: 700 5.8pt 'Cinzel', serif; letter-spacing: .08em; text-transform: uppercase; color: var(--order-ink); }
@@ -1328,6 +1377,22 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
 
   // ---- ABRIR ----
 
+  // Monta o HTML completo da ficha (usado pela janela e pela prévia)
+  async function buildSheet(opts = {}) {
+    const state = _getState();
+    const stats = _getDerivedStats();
+    const oaths = await loadOaths();
+    const cls = state.profile.radiantClass;
+    const picked = themeFor(state);
+    const mode = picked.mode;
+    const hLevel = Math.min((state.hemalurgy && state.hemalurgy.count) || 0, 3);
+    const il = mode === 'radiant' ? idealLevel(state) : null;
+    const theme = corruptTheme(infuseTheme(picked.theme, il), hLevel);
+    const oath = cls ? oaths.find(o => normCls(o.cls) === normCls(cls)) : null;
+    const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+    return buildHtml({ state, stats, theme, mode, oath, base, il, autoPrint: opts.autoPrint });
+  }
+
   // opts.autoPrint = false: só mostra a ficha, sem abrir a impressão
   async function open(opts = {}) {
     if (!_getState) return;
@@ -1336,18 +1401,7 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
     if (!win) { _notify('O navegador bloqueou a janela da ficha. Libere pop-ups para este site.'); return; }
     win.document.write('<p style="font:16px sans-serif;padding:24px">Montando a ficha…</p>');
     try {
-      const state = _getState();
-      const stats = _getDerivedStats();
-      const oaths = await loadOaths();
-      const cls = state.profile.radiantClass;
-      const picked = themeFor(state);
-      const mode = picked.mode;
-      const hLevel = Math.min((state.hemalurgy && state.hemalurgy.count) || 0, 3);
-      const il = mode === 'radiant' ? idealLevel(state) : null;
-      const theme = corruptTheme(infuseTheme(picked.theme, il), hLevel);
-      const oath = cls ? oaths.find(o => normCls(o.cls) === normCls(cls)) : null;
-      const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
-      const html = buildHtml({ state, stats, theme, mode, oath, base, il, autoPrint: opts.autoPrint });
+      const html = await buildSheet(opts);
       win.document.open();
       win.document.write(html);
       win.document.close();
@@ -1357,5 +1411,87 @@ h2::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
     }
   }
 
-  return { init, open, THEMES, crackPaths };
+  // ---- PRÉVIA NO SITE ----
+  // A ficha num quadro dentro do site: troca de página, zoom para caber e
+  // impressão direto do quadro (sem janela nova).
+  async function preview() {
+    if (!_getState) return;
+    document.getElementById('sheet-preview')?.remove();
+    const el = document.createElement('div');
+    el.id = 'sheet-preview';
+    el.className = 'sheet-preview';
+    el.innerHTML = `
+      <div class="sp-bar">
+        <span class="sp-title">Ficha Temática</span>
+        <div class="sp-pages" role="tablist" aria-label="Páginas"></div>
+        <div class="sp-actions">
+          <button class="btn" id="sp-window" title="Abrir numa janela separada">Abrir em janela</button>
+          <button class="btn primary" id="sp-print">Imprimir / Salvar PDF</button>
+          <button class="sp-close" id="sp-close" title="Fechar" aria-label="Fechar">×</button>
+        </div>
+      </div>
+      <div class="sp-stage"><div class="sp-loading">Montando a ficha…</div><iframe class="sp-frame" title="Prévia da ficha"></iframe></div>`;
+    document.body.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('visible'));
+    const frame = el.querySelector('.sp-frame');
+    const close = () => { el.classList.remove('visible'); window.removeEventListener('resize', fit); document.removeEventListener('keydown', onKey); setTimeout(() => el.remove(), 200); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    el.querySelector('#sp-close').addEventListener('click', close);
+    el.querySelector('#sp-window').addEventListener('click', () => open());
+    el.querySelector('#sp-print').addEventListener('click', () => { try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch (_) { open(); } });
+
+    function pages() { return frame.contentDocument ? [...frame.contentDocument.querySelectorAll('section.page')] : []; }
+    function fit() {
+      const doc = frame.contentDocument;
+      const pg = pages()[0];
+      if (!doc || !pg) return;
+      doc.documentElement.style.zoom = '';
+      const w = pg.getBoundingClientRect().width + 24;
+      const avail = el.querySelector('.sp-stage').clientWidth - 8;
+      doc.documentElement.style.zoom = String(Math.min(1.4, Math.max(0.3, avail / w)));
+    }
+    function renderTabs() {
+      const box = el.querySelector('.sp-pages');
+      const list = pages();
+      const label = (p, i) => p.id === 'p-stats' ? 'Estatísticas' : `Pág. ${i + 1}`;
+      box.innerHTML = list.map((p, i) => `<button class="sp-page" data-i="${i}" role="tab">${label(p, i)}</button>`).join('');
+      box.querySelectorAll('.sp-page').forEach(b => b.addEventListener('click', () => {
+        list[+b.dataset.i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }));
+      const doc = frame.contentDocument;
+      const mark = () => {
+        const y = doc.scrollingElement.scrollTop;
+        let cur = 0;
+        list.forEach((p, i) => { if (p.offsetTop * (parseFloat(doc.documentElement.style.zoom) || 1) - 40 <= y) cur = i; });
+        box.querySelectorAll('.sp-page').forEach((b, i) => b.classList.toggle('on', i === cur));
+      };
+      doc.addEventListener('scroll', mark, { passive: true });
+      mark();
+    }
+    try {
+      const html = await buildSheet({ autoPrint: false });
+      frame.addEventListener('load', () => {
+        const doc = frame.contentDocument;
+        const style = doc.createElement('style');
+        style.textContent = '@media screen { .toolbar { display: none !important; } html { background: #3a3d44; } body { margin: 0 auto; padding: 12px 0; } section.page { margin: 0 auto 14px !important; box-shadow: 0 4px 24px rgba(0,0,0,.45); } }';
+        doc.head.appendChild(style);
+        // Espera o script da ficha terminar a paginação (fontes + continuações)
+        const t0 = Date.now();
+        const wait = () => {
+          if (frame.contentWindow && (frame.contentWindow.SHEET_READY || Date.now() - t0 > 6000)) {
+            fit(); renderTabs(); el.querySelector('.sp-loading')?.remove(); el.classList.add('ready');
+          } else setTimeout(wait, 80);
+        };
+        wait();
+      }, { once: true });
+      frame.srcdoc = html;
+      window.addEventListener('resize', fit);
+    } catch (e) {
+      console.error('[ThemedSheet]', e);
+      el.querySelector('.sp-loading').textContent = 'Erro ao montar a ficha: ' + e.message;
+    }
+  }
+
+  return { init, open, preview, buildSheet, THEMES, crackPaths };
 })();

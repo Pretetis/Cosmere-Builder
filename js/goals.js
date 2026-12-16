@@ -1,12 +1,25 @@
 // Objetivos e Marcos (cap. 8 do livro): seção recolhível da barra lateral com
 // objetivos pessoais e os objetivos Metalnascidos; também a seção
-// "Propósito e Equipamento" (Propósito, Obstáculo e Equipamento).
+// "História do Personagem" (Histórico, Propósito, Obstáculo e Equipamento).
 // O estado vem do app.js via init().
 const Goals = (() => {
-  let state, isMistbornActive, toggleAndRefresh, notify;
+  let state, isMistbornActive, toggleAndRefresh, notify, firstIdealRoot = () => null, speakFirstIdeal = async () => false, clsColor = () => null;
 
   function init(ctx) {
     ({ state, isMistbornActive, toggleAndRefresh, notify } = ctx);
+    if (ctx.firstIdealRoot) firstIdealRoot = ctx.firstIdealRoot;
+    if (ctx.speakFirstIdeal) speakFirstIdeal = ctx.speakFirstIdeal;
+    if (ctx.clsColor) clsColor = ctx.clsColor;
+  }
+
+  // Objetivo Radiante "Dizer o Primeiro Ideal": começa com o talento Primeiro Ideal;
+  // ao concluir, os dois Surtos da Ordem chegam (null = save antigo, já liberados)
+  function radiantGoal() {
+    const p = state.profile, fi = p.firstIdeal;
+    if (!p.radiantClass || !fi) return null;
+    const root = firstIdealRoot();
+    const rootOn = !!(root && state.unlockedSkills.has(root.id));
+    return { cls: p.radiantClass, fi, root, status: fi.done ? 'done' : rootOn ? 'active' : 'locked' };
   }
 
   // ---- OBJETIVOS E MARCOS (cap. 8 do livro) ----
@@ -48,7 +61,7 @@ const Goals = (() => {
     return out;
   }
 
-  // ---- PROPÓSITO, OBSTÁCULO E EQUIPAMENTO ----
+  // ---- HISTÓRICO, PROPÓSITO, OBSTÁCULO E EQUIPAMENTO ----
   // Seção própria da barra lateral; o equipamento é texto livre, um item por linha.
   function equipmentList(p) {
     return String(p.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
@@ -66,10 +79,12 @@ const Goals = (() => {
     box.dataset.ready = '1';
     box.innerHTML = `
       <div class="goals-base">
+        <label>Histórico e experiências<textarea id="char-background" rows="4" placeholder="De onde veio, o que viveu, em que trabalhou...">${escAttr(p.background)}</textarea></label>
         <label>Propósito<textarea id="goal-purpose" rows="2" placeholder="O que move o personagem (ex.: Salvar os outros)">${escAttr(p.purpose)}</textarea></label>
         <label>Obstáculo<textarea id="goal-obstacle" rows="2" placeholder="O que o atrapalha (ex.: Desconfia de todos)">${escAttr(p.obstacle)}</textarea></label>
         <label>Equipamento<textarea id="char-equipment" rows="5" placeholder="Um item por linha (ex.: Lança, Uniforme, Kit de primeiros socorros)">${escAttr(p.equipment)}</textarea></label>
       </div>`;
+    box.querySelector('#char-background').addEventListener('input', e => { p.background = e.target.value; });
     box.querySelector('#goal-purpose').addEventListener('input', e => { p.purpose = e.target.value; });
     box.querySelector('#goal-obstacle').addEventListener('input', e => { p.obstacle = e.target.value; });
     box.querySelector('#char-equipment').addEventListener('input', e => {
@@ -90,8 +105,10 @@ const Goals = (() => {
     const active = p.goals.filter(g => !g.done), done = p.goals.filter(g => g.done);
     const marksOf = g => g.marks.filter(m => m.done).length;
 
+    const rg = radiantGoal();
     const cnt = document.getElementById('goals-count');
-    if (cnt) cnt.textContent = (active.length + mg.filter(t => t.status === 'nascent').length) ? `(${active.length + mg.filter(t => t.status === 'nascent').length})` : '';
+    const open = active.length + mg.filter(t => t.status === 'nascent').length + (rg && rg.status === 'active' ? 1 : 0);
+    if (cnt) cnt.textContent = open ? `(${open})` : '';
 
     const diamonds = (n, attrs = '', notes = []) => Array.from({ length: GOAL_MARKS }, (_, i) =>
       `<button class="gm${i < n ? ' on' : ''}${notes[i] ? ' has-note' : ''}" data-i="${i}" ${attrs} title="${escAttr(notes[i] || `Marco ${i + 1}`)}"></button>`).join('');
@@ -110,6 +127,20 @@ const Goals = (() => {
         ${t.status === 'nascent' && n >= GOAL_MARKS && t.root ? `<div class="goal-actions"><button class="btn primary" data-train="${t.root.id}">Concluir e treinar o poder</button></div>` : ''}
       </div>`;
     }).join('');
+
+    const radiantHtml = !rg ? '' : (() => {
+      const n = rg.status === 'done' ? GOAL_MARKS : Math.min(GOAL_MARKS, rg.fi.marks || 0);
+      const reward = rg.status === 'done' ? 'Concluído: os dois Surtos da Ordem estão liberados.'
+        : rg.status === 'locked' ? 'Começa ao comprar o talento Primeiro Ideal (nível 2).'
+        : '<b>Recompensa:</b> os dois Surtos da sua Ordem (1 graduação em cada).';
+      return `<div class="goal-row radiant ${rg.status === 'done' ? 'done' : ''}" style="--metal-color:${clsColor(rg.cls) || 'var(--accent-gold)'}">
+        <div class="goal-top"><div class="goal-title">Dizer o Primeiro Ideal<small>${escAttr(rg.cls)}</small></div>
+          ${rg.status === 'done' ? '<span class="goal-done-tag">Concluído</span>' : ''}</div>
+        <div class="goal-marks"><span>Marcos</span>${diamonds(n, `data-ideal="1" ${rg.status !== 'active' ? 'disabled' : ''}`)}</div>
+        <div class="goal-reward-txt">${reward}</div>
+        ${rg.status === 'active' && n >= GOAL_MARKS ? '<div class="goal-actions"><button class="btn primary" id="goal-speak-ideal">Dizer o Primeiro Ideal</button></div>' : ''}
+      </div>`;
+    })();
 
     const goalHtml = g => {
       const n = marksOf(g), open = _goalNotesOpen === g.id;
@@ -130,6 +161,7 @@ const Goals = (() => {
 
     box.innerHTML = `
       <p class="goals-hint">Combine os objetivos com o Mestre. Cada avanço na história marca um marco; com os três, você pode concluir o objetivo e receber a recompensa.</p>
+      ${rg ? `<div class="goals-sub">Objetivo Radiante</div>${radiantHtml}` : ''}
       ${mg.length ? `<div class="goals-sub">Objetivos Metalnascidos</div>${metalHtml}` : ''}
       <div class="goals-sub">Objetivos pessoais</div>
       ${active.map(goalHtml).join('') || '<div class="radiant-placeholder">Nenhum objetivo ainda</div>'}
@@ -148,7 +180,10 @@ const Goals = (() => {
     // Marcos: clicar no losango N marca até ele; clicar no último marcado desmarca
     box.querySelectorAll('.gm').forEach(b => b.addEventListener('click', () => {
       const i = +b.dataset.i;
-      if (b.dataset.tree) {
+      if (b.dataset.ideal) {
+        const cur = p.firstIdeal.marks || 0;
+        p.firstIdeal.marks = cur === i + 1 ? i : i + 1;
+      } else if (b.dataset.tree) {
         const cur = p.metalGoalMarks[b.dataset.tree] || 0;
         p.metalGoalMarks[b.dataset.tree] = cur === i + 1 ? i : i + 1;
       } else {
@@ -177,11 +212,12 @@ const Goals = (() => {
       p.goals.push(g); renderGoalsSection();
       box.querySelector(`.goal-row[data-id="${g.id}"] .goal-name`)?.focus();
     });
+    box.querySelector('#goal-speak-ideal')?.addEventListener('click', () => speakFirstIdeal());
     box.querySelectorAll('[data-train]').forEach(b => b.addEventListener('click', async () => {
       const root = metalGoals().find(t => t.root && t.root.id === +b.dataset.train)?.root;
       if (root && await toggleAndRefresh(root)) notify(`Objetivo concluído: ${root.cls} completa`);
     }));
   }
 
-  return { init, render: renderGoalsSection, normalize: normalizeGoals, metalGoals, equipmentList };
+  return { init, render: renderGoalsSection, normalize: normalizeGoals, metalGoals, radiantGoal, equipmentList };
 })();

@@ -100,6 +100,8 @@ test.describe('Cosmere Builder', () => {
   }
 
   test('barra lateral: Tabela Metálica, cravar estaca e marcos de objetivo', async ({ page }) => {
+    // Animação da estaca + 3D por software: costuma ficar perto de 60 s em máquina lenta
+    test.setTimeout(120000);
     await openApp(page);
     await loadCharacter(page, 'novo');
 
@@ -121,7 +123,8 @@ test.describe('Cosmere Builder', () => {
     await page.locator('#spike-place').fill('ombro');
     await page.locator('#spike-ok').click();
     await expect(page.locator('#spike-overlay')).toBeVisible();
-    await page.locator('#spike-overlay').click();            // pula a animação
+    // Pula a animação; em máquina lenta ela pode já ter acabado antes do clique
+    await page.locator('#spike-overlay').click({ timeout: 5000 }).catch(() => {});
     await expect(page.locator('#spike-overlay')).toHaveCount(0);
     await expect(page.locator('body')).toHaveClass(/hemalurgy-1/);
     await expect(page.locator('#spikes-select .spike-row')).toHaveCount(1);

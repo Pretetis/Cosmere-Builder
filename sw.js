@@ -6,14 +6,15 @@
 // Ao mudar a lista abaixo ou o comportamento, suba CACHE_VERSION.
 // Os livros em PDF e as descrições ficam no localStorage, não aqui.
 // ============================================================
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const CACHE = `cosmere-builder-${CACHE_VERSION}`;
 
 const CORE = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
   'js/data.js', 'js/renderer.js', 'js/saves.js', 'js/export.js', 'js/themed-sheet.js',
   'js/activation-icons.js', 'js/pdf-extractor.js', 'js/hemalurgy.js', 'js/goals.js',
-  'js/metal-table.js', 'js/history.js', 'js/search.js', 'js/planner.js', 'js/compare.js', 'js/app.js',
+  'js/metal-table.js', 'js/history.js', 'js/search.js', 'js/planner.js', 'js/compare.js',
+  'js/expertises.js', 'js/gear.js', 'js/levelup.js', 'js/portrait-crop.js', 'js/mobile-drawer.js', 'js/app.js',
   'data/br_skills.json', 'data/br_radiant_paths.json', 'data/br_adittionais_trees.json',
   'data/br_mistborn.json', 'data/br_oaths.json',
   'assets/icons/icon-192.png', 'assets/icons/icon-512.png',

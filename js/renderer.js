@@ -1666,6 +1666,80 @@ const SkillRenderer = (() => {
     return true;
   }
 
+  // ---- EFEITO DE DESBLOQUEIO ----
+  // Uma luz corre pelas linhas que chegam ao nó e explode nele: Luz das
+  // Tempestades nas gemas, um sopro de bruma nas moedas.
+  function celebrate(id) {
+    const obj = nodeObjects.find(o => o.skill.id === id);
+    if (!obj || !obj.mesh) return false;
+    const cls = obj.skill.cls;
+    const metal = (obj.style || nodeStyleFor(cls)) === 'metal';
+    const color = new THREE.Color(treeColor(cls));
+    const light = metal ? new THREE.Color(0xdde6ee).lerp(color, 0.35) : color.clone().lerp(new THREE.Color(0xffffff), 0.45);
+    const parent = obj.mesh.parent || mainGroup;
+    const t0 = performance.now();
+    const travel = 520, burstAt = travel, burstDur = 900;
+    const made = [];
+    const sprite = (scale, opacity) => {
+      const m = new THREE.SpriteMaterial({ map: metal ? getSmokeTexture() : getGlowTexture(), color: light, transparent: true,
+        opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+      const sp = new THREE.Sprite(m);
+      sp.scale.setScalar(scale);
+      made.push(sp);
+      return sp;
+    };
+    // Faíscas que percorrem as conexões de entrada
+    const incoming = lineObjects.filter(l => l.skill && l.skill.id === id);
+    const runners = incoming.map(l => {
+      const sp = sprite(metal ? 1.6 : 1.1, 0.95);
+      (l.line.parent || parent).add(sp);
+      return { sp, from: l.from, to: l.to };
+    });
+    // Anel e partículas no nó
+    const r = nodeRadiusOf(obj);
+    const ringMat = new THREE.MeshBasicMaterial({ color: light, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.2, r * 1.5, 48), ringMat);
+    ring.position.copy(obj.mesh.position); ring.position.z += 0.03;
+    parent.add(ring);
+    const flash = sprite(r * 7, 0);
+    flash.position.copy(obj.mesh.position);
+    parent.add(flash);
+    const bits = Array.from({ length: metal ? 10 : 14 }, (_, i) => {
+      const sp = sprite(metal ? 0.9 : 0.45, 0);
+      sp.position.copy(obj.mesh.position);
+      parent.add(sp);
+      const a = (i / (metal ? 10 : 14)) * Math.PI * 2 + Math.random() * 0.4;
+      return { sp, dx: Math.cos(a), dy: Math.sin(a), sp0: 2.2 + Math.random() * 1.8 };
+    });
+    _tweens.push({ kind: 'celebrate', step(now) {
+      const t = now - t0;
+      const k = Math.min(1, t / travel), e = 1 - Math.pow(1 - k, 2);
+      for (const rn of runners) {
+        rn.sp.position.set(rn.from.x + (rn.to.x - rn.from.x) * e, rn.from.y + (rn.to.y - rn.from.y) * e, rn.from.z + (rn.to.z - rn.from.z) * e + 0.05);
+        rn.sp.material.opacity = k < 1 ? 0.95 : 0;
+      }
+      const b = (t - burstAt) / burstDur;
+      if (b >= 0) {
+        const be = 1 - Math.pow(1 - Math.min(1, b), 3);
+        ring.scale.setScalar(1 + be * 2.6);
+        ringMat.opacity = Math.max(0, 0.85 * (1 - b));
+        flash.material.opacity = Math.max(0, 0.9 * (1 - b * 1.6));
+        flash.scale.setScalar(r * (7 + be * 5));
+        for (const bt of bits) {
+          bt.sp.position.set(obj.mesh.position.x + bt.dx * bt.sp0 * be * r * 1.8, obj.mesh.position.y + bt.dy * bt.sp0 * be * r * 1.8 + (metal ? be * r : 0), obj.mesh.position.z + 0.04);
+          bt.sp.material.opacity = Math.max(0, 0.9 * (1 - b));
+        }
+      }
+      if (b >= 1 || !parent.parent) {
+        for (const sp of made) { sp.parent?.remove(sp); sp.material.dispose(); }
+        ring.parent?.remove(ring); ring.geometry.dispose(); ringMat.dispose();
+        return false;
+      }
+      return true;
+    } });
+    return true;
+  }
+
   function setMarked(ids) {
     _marked = new Set(ids || []);
     _marksVer++;
@@ -3146,6 +3220,6 @@ const SkillRenderer = (() => {
 
     requestAnimationFrame(animateStep);
   }
-  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes, focusSkill, setMarked };
+  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes, focusSkill, setMarked, celebrate };
 
 })();

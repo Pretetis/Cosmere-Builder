@@ -1,4 +1,4 @@
-// Recursos de uso: modo teste, desfazer/refazer, busca, planejamento, comparação, offline e Propósito/Equipamento.
+// Recursos de uso: modo teste, desfazer/refazer, busca, planejamento, comparação, offline e História do Personagem.
 const { test, expect } = require('@playwright/test');
 const { openApp, loadCharacter } = require('./helpers');
 
@@ -22,6 +22,10 @@ test.describe('Recursos de uso', () => {
     await expect(page.locator('#level-section .test-mode-badge')).toBeVisible();
     await page.click('#lvl-up');
     expect(await level()).toBe(12);
+    // O quadro do nível novo aparece; "Distribuir" fecha
+    await expect(page.locator('#levelup-modal')).toBeVisible();
+    await page.click('#levelup-go');
+    await expect(page.locator('#levelup-modal')).toHaveCount(0);
     // Fica gravado no navegador, não no personagem
     expect(await page.evaluate(() => localStorage.getItem('cosmere_test_mode'))).toBe('1');
     await page.uncheck('#test-mode');
@@ -145,10 +149,16 @@ test.describe('Recursos de uso', () => {
   });
 });
 
-test('Propósito, Obstáculo e Equipamento: barra lateral, save e Ficha Temática', async ({ page }) => {
+test('Histórico, Propósito, Obstáculo e Equipamento: perfil, barra lateral e Ficha Temática', async ({ page }) => {
   await openApp(page);
   await loadCharacter(page, 'radiante');
+  // Histórico pelo modal do perfil (o mesmo campo da criação)
+  await page.locator('#btn-edit-profile').click();
+  await page.locator('#pm-background-input').fill('Cresceu num vilarejo de pescadores.\nServiu dois anos na guarda.');
+  await page.locator('#pm-confirm-btn').click();
+  expect(await page.evaluate(() => App.state.profile.background)).toContain('Serviu dois anos');
   await page.locator('#identity-toggle').click();
+  await expect(page.locator('#char-background')).toHaveValue(/vilarejo de pescadores/);
   await page.locator('#goal-purpose').fill('Proteger a família');
   await page.locator('#goal-obstacle').fill('Medo de altura');
   await page.locator('#char-equipment').fill('Lança\nUniforme\n\nKit de primeiros socorros');
@@ -171,6 +181,8 @@ test('Propósito, Obstáculo e Equipamento: barra lateral, save e Ficha Temátic
   expect(html).toContain('Proteger a família');
   expect(html).toContain('Medo de altura');
   expect(html).toContain('<div class="eq">Kit de primeiros socorros</div>');
+  expect(html).toContain('Histórico e Anotações');
+  expect(html).toContain('<p>Serviu dois anos na guarda.</p>');
   if (process.env.SHEET_SHOT) {
     const sheet = await page.context().newPage();
     await sheet.setContent(html, { waitUntil: 'load' });

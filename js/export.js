@@ -312,7 +312,9 @@ const PdfExport = (() => {
 
   // Remove artefatos de PDF capturados erroneamente (rodapés, cabeçalhos de capítulo, labels de especialização)
   function _cleanDescription(text) {
-    return (text || '')
+    // Última barreira contra a marca d'água do livro (nome, e-mail, CPF de quem comprou)
+    const safe = typeof PdfExtractor !== 'undefined' && PdfExtractor.scrubPersonal ? PdfExtractor.scrubPersonal(text || '') : (text || '');
+    return safe
       .replace(/Licenciado para[^.]{0,120}\.?/gi, '')
       .replace(/Cap[ií]tulo\s+\d+\s*[:–][^\n]*/gi, '')
       .replace(/\d{2,3}\s+Licenciado/gi, '')
@@ -492,6 +494,18 @@ const PdfExport = (() => {
           yy -= 4;
         }
         yy -= 8;
+      }
+
+      // Histórico e experiências (texto livre do jogador)
+      const bg = String(pr.background || '').trim();
+      if (bg) {
+        if (yy < bottomLimit + 40) { p = newPage(); yy = H - margin - 24; }
+        yy = sectionHead(p, yy, 'HISTÓRICO');
+        for (const par of bg.split(/\n+/)) {
+          ({ page: p, y: yy } = para({ page: p, y: yy }, par, contentX + 4, 8, ink, contentW - 4));
+          yy -= 3;
+        }
+        yy -= 7;
       }
 
       // Equipamento: um item por linha no builder
@@ -1059,6 +1073,24 @@ const PdfExport = (() => {
       setField('Senses Range',      '        '+stats.senses, 14);
       setField('Movement',          '   '+stats.movement, 14);
       setField('Lifting Capacity',  '   '+stats.lifting, 14);
+
+      // Deflexão (armadura vestida), Especialidades, Armas e Armaduras
+      setField('Deflect', stats.deflect ? '   ' + stats.deflect : '', 14);
+      const expList = typeof Expertises !== 'undefined' ? Expertises.sheetList() : [];
+      const expLines = expList.map(e => e.kind === 'cultural' ? e.name : `${e.name} (${e.label.toLowerCase()})`);
+      const half = Math.ceil(expLines.length / 2);
+      setField('Expertises 1', expLines.slice(0, Math.max(half, Math.min(expLines.length, 5))).join('\n'), expLines.length > 8 ? 7 : 9);
+      setField('Expertises 2', expLines.slice(Math.max(half, Math.min(expLines.length, 5))).join('\n'), expLines.length > 8 ? 7 : 9);
+      const gearW = typeof Gear !== 'undefined' ? Gear.weapons() : [];
+      const weaponLines = [
+        ...gearW.map(w => [`${w.name} ${w.attack}${w.expert ? ' (perito)' : ''}`, [w.dmg, w.range].filter(Boolean).join(' · '), w.traits].filter(Boolean).join('\n  ')),
+        `Desarmado (Atletismo) · ${stats.unarmed}`,
+      ];
+      setField('Weapons', weaponLines.join('\n'), 8);
+      const gearA = typeof Gear !== 'undefined' ? Gear.armor() : [];
+      const armorLines = gearA.map(g => `${g.name} — Deflexão ${g.deflect}${g.equipped ? ' (vestida)' : ''}${g.traits ? ` · ${g.traits}` : ''}`);
+      const equipLines = String(p.equipment || '').split(/\r?\n/).map(t => t.trim()).filter(Boolean);
+      setField('Armor & Equipment', [...armorLines, ...equipLines].join('\n'), armorLines.length + equipLines.length > 18 ? 7 : 8);
 
       // ---- RETRATO DO PERSONAGEM ----
       if (p.portrait) {
