@@ -6,7 +6,7 @@
 // Ao mudar a lista abaixo ou o comportamento, suba CACHE_VERSION.
 // Os livros em PDF e as descrições ficam no localStorage, não aqui.
 // ============================================================
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const CACHE = `cosmere-builder-${CACHE_VERSION}`;
 
 const CORE = [
