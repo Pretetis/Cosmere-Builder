@@ -192,6 +192,17 @@ test.describe('Aparência', () => {
     expect(page.__errors).toEqual([]);
   });
 
+  test('Ficha Temática de personagem sem Ordem nem poder metálico', async ({ page }) => {
+    await openApp(page);
+    await loadCharacter(page, 'novo'); // sem Ordem e sem caminho Metalnascido
+    expect(await page.evaluate(() => !App.state.profile.radiantOrder && !(App.state.profile.metalborn || {}).path)).toBe(true);
+    const html = await sheetHtml(page);
+    expect(html).toContain('Especialidades');
+    await page.click('#btn-themed-sheet');
+    await expect(page.locator('#sheet-preview')).toHaveClass(/ready/, { timeout: 15000 });
+    expect(page.__errors).toEqual([]);
+  });
+
   test('celular: barra lateral vira gaveta com abas', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await openApp(page);

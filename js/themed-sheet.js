@@ -734,6 +734,13 @@ const ThemedSheet = (() => {
     // Espreno
     const deepBond = talents.some(s => s.cls === radiantCls && s.name === 'Vínculo Aprofundado');
     const squire = talents.some(s => s.cls === radiantCls && s.name.startsWith('Obter Escudeiro'));
+    // Especialidades (antes do sprenHtml, que usa expCard para quem não tem Ordem nem metal): escritas no cartão (as culturais primeiro); vazio vira pauta
+    const exps = typeof Expertises !== 'undefined' ? Expertises.sheetList() : [];
+    const expText = exps.slice().sort((x, y) => (x.kind === 'cultural' ? 0 : 1) - (y.kind === 'cultural' ? 0 : 1))
+      .map(e => e.kind === 'cultural' ? esc(e.name) : `${esc(e.name)} <small>(${esc(e.label.toLowerCase())})</small>`).join(', ');
+    const expCard = h => exps.length
+      ? `<div class="card spren exps"><h2>Especialidades</h2><p class="exp-txt">${expText}</p></div>`
+      : `<div class="card spren"><h2>Especialidades</h2><div class="lines" style="height:${h}mm"></div></div>`;
     const sprenHtml = radiantCls ? `
       <div class="card spren"><h2>Espreno</h2>
         <div class="field"><span>Nome</span><b></b></div>
@@ -749,13 +756,6 @@ const ThemedSheet = (() => {
       </div>` : `
       ${expCard(22)}`;
 
-    // Especialidades: escritas no cartão (as culturais primeiro); vazio vira pauta
-    const exps = typeof Expertises !== 'undefined' ? Expertises.sheetList() : [];
-    const expText = exps.slice().sort((x, y) => (x.kind === 'cultural' ? 0 : 1) - (y.kind === 'cultural' ? 0 : 1))
-      .map(e => e.kind === 'cultural' ? esc(e.name) : `${esc(e.name)} <small>(${esc(e.label.toLowerCase())})</small>`).join(', ');
-    const expCard = h => exps.length
-      ? `<div class="card spren exps"><h2>Especialidades</h2><p class="exp-txt">${expText}</p></div>`
-      : `<div class="card spren"><h2>Especialidades</h2><div class="lines" style="height:${h}mm"></div></div>`;
     // Ataques: armas da barra lateral (até 2) + desarmado; o resto fica para escrever
     const weps = typeof Gear !== 'undefined' ? Gear.weapons() : [];
     const shownWeps = weps.slice(0, 2);
