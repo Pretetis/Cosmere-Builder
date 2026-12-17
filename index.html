@@ -450,7 +450,33 @@
   <script>
     // Offline: guarda o site no aparelho (sw.js). Só em http(s), nunca em file://
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+      // Versão nova do site com a página aberta: o sw.js novo assume, mas o JS que
+      // está rodando é o antigo. Avisa e deixa recarregar (não recarrega sozinho para
+      // não perder o que estiver sem salvar). Na primeira instalação não há aviso.
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || document.getElementById('update-toast')) return;
+        const t = document.createElement('div');
+        t.id = 'update-toast';
+        t.setAttribute('role', 'status');
+        t.innerHTML = '<span><strong>Nova versão do site.</strong> Salve o personagem e recarregue para usar.</span>'
+          + '<span class="ut-actions"><button class="btn primary" data-a="reload">Recarregar</button>'
+          + '<button class="btn" data-a="later">Depois</button></span>';
+        t.addEventListener('click', e => {
+          const a = e.target.dataset && e.target.dataset.a;
+          if (a === 'reload') location.reload();
+          if (a === 'later') t.remove();
+        });
+        document.body.appendChild(t);
+      });
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+          .then(reg => {
+            // Quem deixa a aba aberta por dias também recebe a versão nova
+            setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+          })
+          .catch(() => {});
+      });
     }
   </script>
 

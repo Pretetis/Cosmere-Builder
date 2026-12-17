@@ -2,11 +2,13 @@
 // Service worker: deixa o site abrir sem internet e instalável no celular.
 // - O "esqueleto" (HTML, CSS, JS, dados) é baixado na instalação.
 // - Arquivos do próprio site: rede primeiro (guarda a cópia); sem internet, a cópia.
+//   A busca pede ao servidor para conferir a versão (cache: 'no-cache'), senão o
+//   navegador entrega a cópia do cache HTTP dele e o site fica com JS antigo.
 // - Bibliotecas e fontes de CDN (versões fixas): guardadas na primeira vez.
 // Ao mudar a lista abaixo ou o comportamento, suba CACHE_VERSION.
 // Os livros em PDF e as descrições ficam no localStorage, não aqui.
 // ============================================================
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const CACHE = `cosmere-builder-${CACHE_VERSION}`;
 
 const CORE = [
@@ -29,7 +31,11 @@ self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     // Um item que falhar não impede os outros
-    await Promise.all(CORE.map(url => cache.add(url).catch(() => {})));
+    await Promise.all(CORE.map(url => {
+      // Arquivos do site: sempre do servidor, nunca do cache HTTP do navegador
+      const fresh = url.startsWith('http') ? url : new Request(url, { cache: 'no-cache' });
+      return cache.add(fresh).catch(() => {});
+    }));
     await self.skipWaiting();
   })());
 });
@@ -65,7 +71,8 @@ self.addEventListener('fetch', event => {
   // com rede lenta demais, usa o guardado
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    const network = fetch(req).then(res => {
+    // 'no-cache': o navegador confere com o servidor (304 barato quando não mudou)
+    const network = fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(res => {
       if (res.ok) cache.put(req, res.clone());
       return res;
     });

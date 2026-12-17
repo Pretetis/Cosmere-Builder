@@ -13,9 +13,20 @@ const MobileDrawer = (() => {
   const MQ = '(max-width: 768px)';
   let current = 'char';
   let onResize = () => {};
+  let onCover = () => {};
+
+  // Quanto da árvore a gaveta cobre (0 fechada, em tela cheia ou no computador)
+  function coveredHeight() {
+    const sb = document.getElementById('sidebar');
+    const b = document.body.classList;
+    if (!sb || !b.contains('has-drawer') || b.contains('drawer-full') || sb.classList.contains('closed')) return 0;
+    return Math.max(0, window.innerHeight - sb.getBoundingClientRect().top);
+  }
+  const reportCover = () => onCover(coveredHeight());
 
   function init(ctx = {}) {
     if (ctx.onResize) onResize = ctx.onResize;
+    if (ctx.onCover) onCover = ctx.onCover;
     const sidebar = document.getElementById('sidebar');
     if (!sidebar || document.getElementById('drawer-tabs')) return;
     for (const t of TABS) for (const id of t.sections) {
@@ -55,11 +66,18 @@ const MobileDrawer = (() => {
     });
     grip.addEventListener('pointercancel', () => { y0 = null; sidebar.style.transform = ''; });
 
+    // Abrir, fechar ou expandir a gaveta muda o que a árvore tem de espaço
+    sidebar.addEventListener('transitionend', e => { if (e.target === sidebar) reportCover(); });
+    new MutationObserver(reportCover).observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(reportCover).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    window.addEventListener('resize', reportCover);
+
     const mq = window.matchMedia(MQ);
     const apply = () => {
       document.body.classList.toggle('has-drawer', mq.matches);
       select(current);
       onResize();
+      reportCover();
     };
     mq.addEventListener ? mq.addEventListener('change', apply) : mq.addListener(apply);
     apply();
@@ -84,5 +102,5 @@ const MobileDrawer = (() => {
     if (t) select(t.key);
   }
 
-  return { init, select, showSection, current: () => current };
+  return { init, select, showSection, current: () => current, coveredHeight };
 })();

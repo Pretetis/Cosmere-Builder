@@ -162,6 +162,73 @@ test.describe('Mecânicas', () => {
     expect(page.__errors).toEqual([]);
   });
 
+  test('contagem de talentos nunca fica negativa', async ({ page }) => {
+    await openApp(page);
+    await loadCharacter(page, 'radiante');
+    const spent = await page.evaluate(async () => {
+      // Save montado à mão: talento comprado sem ponto gasto
+      const root = CosData.SKILLS.find(s => s.cls === 'Agente' && s.rank === 0);
+      App.state.unlockedSkills.add(root.id);
+      App.state.spentTalents = 0;
+      await App.toggleSkill(root); // remove
+      return App.state.spentTalents;
+    });
+    expect(spent).toBe(0);
+    expect(page.__errors).toEqual([]);
+  });
+
+  test('pré-requisitos: todos existem na árvore e "um destes" vale como OU', async ({ page }) => {
+    await openApp(page);
+    // Todo pré-requisito aponta para um talento que existe (nome sem tradução, como
+    // "Stalwart Presence", deixava o talento impossível de comprar)
+    const dangling = await page.evaluate(() => {
+      CosData.setSetting('misto');
+      const pools = [CosData.ALL_SKILLS, CosData.RADIANT_SKILLS, CosData.ADDITIONAL_SKILLS, CosData.METAL_SKILLS];
+      const out = [];
+      for (const pool of pools) for (const s of pool) for (const d of s.deps) {
+        if (/^(Primeiro|Segundo) Ideal/.test(d)) continue; // resolvidos pelo nó raiz / Ideal
+        if (!pool.some(x => x.cls === s.cls && x.name === d)) out.push(`${s.cls}: ${s.name} -> ${d}`);
+      }
+      CosData.setSetting('stormlight');
+      return out;
+    });
+    expect(dangling).toEqual([]);
+    // Correções conferidas no livro
+    const deps = await page.evaluate(() => {
+      const r = n => CosData.RADIANT_SKILLS.find(s => s.name === n).deps;
+      const m = n => CosData.ALL_SKILLS.find(s => s.name === n).deps;
+      return { conselho: m('Conselho Sábio'), encher: m('Encher de Detalhes'), mestre: r('Mestre dos Céus'),
+        entropia: r('Entropia Desencadeada'), fonte: r('Fonte de Vida') };
+    });
+    expect(deps).toEqual({ conselho: ['Presença Resoluta'], encher: ['Criação Experimental'],
+      mestre: ['Voo em Grupo', 'Projeção de Tiro'], entropia: ['Enviar Faísca', 'Labareda de Chamas'],
+      fonte: ['Regeneração Estendida', 'Progressão Confiável'] });
+
+    // Extinguir (Matabrumas): Toque Delicado OU Dois Passos à Frente
+    await loadCharacter(page, 'brumoso');
+    const r = await page.evaluate(async () => {
+      App.state.profile.level = 10;
+      App.state.pericias.percepcao = 2; App.state.pericias.intuicao = 3;
+      const by = n => CosData.SKILLS.find(s => s.sub === 'Matabrumas' && s.name === n);
+      await App.toggleSkill(CosData.SKILLS.find(s => s.cls === 'Caçador' && s.rank === 0));
+      await App.toggleSkill(by('Rastrear Alomântico'));
+      await App.toggleSkill(by('Senhor de Si'));
+      const plan = Planner.analyze(by('Extinguir')).chain.map(s => s.name);
+      const dois = App.canUnlock(by('Dois Passos à Frente')).can;
+      await App.toggleSkill(by('Dois Passos à Frente'));
+      return { plan, dois, ext: App.canUnlock(by('Extinguir')).can, id: by('Extinguir').id };
+    });
+    // O plano segue um caminho só (o mais curto), não os dois
+    expect(r.plan).toEqual(['Dois Passos à Frente', 'Extinguir']);
+    expect(r.dois).toBe(true);
+    expect(r.ext).toBe(true);
+    // O modal mostra uma linha só com as opções
+    await page.evaluate(id => App.showSkill(CosData.SKILLS.find(s => s.id === id)), r.id);
+    await expect(page.locator('.modal-req-item', { hasText: 'um destes' })).toHaveText('Requer um destes: Toque Delicado ou Dois Passos à Frente');
+    await expect(page.locator('.modal-req-item', { hasText: 'um destes' })).toHaveClass(/met/);
+    expect(page.__errors).toEqual([]);
+  });
+
   test('efeito de desbloqueio na árvore', async ({ page }) => {
     await openApp(page);
     await loadCharacter(page, 'radiante');
@@ -217,7 +284,16 @@ test.describe('Aparência', () => {
     await expect(page.locator('#character-section')).toBeHidden();
     // A gaveta não cobre a tela toda: a árvore aparece em cima
     const top = await page.locator('#sidebar').evaluate(el => el.getBoundingClientRect().top);
-    expect(top).toBeGreaterThan(100);
+    expect(top).toBeGreaterThan(200);
+    // A árvore sobe e recua para a faixa de cima (a gaveta informa quanto cobre)
+    await expect.poll(() => page.evaluate(() => MobileDrawer.coveredHeight())).toBeGreaterThan(300);
+    // O campo Nome cabe na tela
+    await page.click('.drawer-tab[data-tab="char"]');
+    const right = await page.locator('#char-name').evaluate(el => el.getBoundingClientRect().right);
+    expect(right).toBeLessThanOrEqual(375);
+    // Fechada, a gaveta não cobre nada
+    await page.click('#sidebar-toggle');
+    await expect.poll(() => page.evaluate(() => MobileDrawer.coveredHeight())).toBe(0);
     expect(page.__errors).toEqual([]);
   });
 

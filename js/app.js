@@ -420,7 +420,7 @@ const App = (() => {
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#e05252;"></span>Vida</span> <strong class="stat-val">${stats.maxHealth}</strong></div>
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#5b9bd5;"></span>Foco</span> <strong class="stat-val">${stats.maxFocus}</strong></div>
       ${stats.focoMaxCanone !== null ? `<div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#ef4444;"></span>Foco Cânone</span> <strong class="stat-val" style="color:#ef4444;">${stats.focoMaxCanone}</strong></div>` : ''}
-      ${stats.maxInvestiture > 0 ? `<div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:var(--color-Plasmador);"></span>Investidura</span> <strong class="stat-val" style="color:var(--color-Plasmador);">${stats.maxInvestiture}</strong></div>` : ''}
+      ${stats.maxInvestiture > 0 ? `<div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:var(--accent-teal);"></span>Investidura</span> <strong class="stat-val" style="color:var(--accent-teal);">${stats.maxInvestiture}</strong></div>` : ''}
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#6dbf67;"></span>Movimento</span> <strong class="stat-val">${stats.movement}</strong></div>
       <div class="stat-row"><span class="stat-label"><span class="stat-dot" style="background:#b08ae0;"></span>Sentidos</span> <strong class="stat-val">${stats.senses}</strong></div>
       <div class="stat-row" title="Levantar / Carregar"><span class="stat-label"><span class="stat-dot" style="background:#e0a84b;"></span>Carga</span> <strong class="stat-val">${stats.lifting} / ${stats.carrying}</strong></div>
@@ -996,7 +996,7 @@ const App = (() => {
           state.freeUnlockedSkills.delete(sid);
         }
       }
-      state.spentTalents--;
+      state.spentTalents = Math.max(0, state.spentTalents - 1);  // save montado à mão pode ter talento sem ponto gasto
       if (isKey && path) {
         for (const [k, v] of Object.entries(path.grantsRanks || {})) addPericiaRank(k, -v);
         if (state.profile.ancestryClass === skill.cls) {
@@ -1071,7 +1071,7 @@ const App = (() => {
           }
         }
       }
-      state.spentTalents--;
+      state.spentTalents = Math.max(0, state.spentTalents - 1);  // save montado à mão pode ter talento sem ponto gasto
 
       // Inverso do auto-grant: ao remover o ideal que libera o surto travado
       // pelo Cânone, o surto volta a 0 (senão sobram ranks pagos num surto travado)
@@ -2715,7 +2715,7 @@ const App = (() => {
 
     // Build prerequisites lines
     const reqLines = buildReqLines(skill).map(l =>
-      `<div class="tt-req ${l.special ? 'special' : (l.met ? 'met' : 'unmet')}">${l.text}</div>`
+      `<div class="tt-req ${l.special ? 'special' : (l.met ? 'met' : 'unmet')}">${l.text.charAt(0).toUpperCase() + l.text.slice(1)}</div>`
     ).join('');
 
     const subLabel = skill.sub !== '-' && skill.sub !== skill.cls ? ' -- ' + skill.sub : '';
@@ -2878,9 +2878,14 @@ const App = (() => {
     if (skill.isPower) {
       lines.push({ met: state.unlockedSkills.has(skill.id), text: `Objetivo Metalnascido: ${goalNameForTree(skill.cls)}` });
     }
-    for (const dep of skill.deps) {
-      const depSkill = findDepSkill(skill, dep);
-      lines.push({ met: !!(depSkill && state.unlockedSkills.has(depSkill.id)), text: dep });
+    // Vários talentos de pré-requisito = basta um deles (talento de interseção, ex.:
+    // Extinguir pede Toque Delicado OU Dois Passos à Frente). Uma linha só, para não
+    // parecer que todos são exigidos.
+    const depMet = dep => { const d = findDepSkill(skill, dep); return !!(d && state.unlockedSkills.has(d.id)); };
+    if (skill.deps.length > 1) {
+      lines.push({ met: skill.deps.some(depMet), text: `um destes: ${skill.deps.join(' ou ')}`, dep: true });
+    } else {
+      for (const dep of skill.deps) lines.push({ met: depMet(dep), text: dep, dep: true });
     }
     if (skill.prereqText) lines.push({ special: true, text: skill.prereqText });
     return lines;
@@ -3151,7 +3156,7 @@ const App = (() => {
     state.freeUnlockedSkills = new Set(data.freeUnlockedSkills || []);
     state.singerFreeIds = new Set(data.singerFreeIds || []);
     state.grantedIds = new Set(data.grantedIds || []);
-    state.spentTalents = data.spentTalents || 0;
+    state.spentTalents = Math.max(0, data.spentTalents || 0);
     state.activeClass = data.activeClass || '_all';
     // O caminho "Ferring" foi renomeado para "Ferroso"
     const RENAMED = { 'Ferring': 'Ferroso' };
@@ -3978,7 +3983,10 @@ const App = (() => {
     Expertises.init({ state, effectiveAttributes, onChange: renderSidebar });
     Gear.init({ state, effectiveAttributes, onChange: renderSidebar });
     LevelUp.init({ state, budget: levelBudget, derivedStats: getDerivedStats, testMode: isTestMode, goTo: revealSection });
-    MobileDrawer.init({ onResize: () => window.dispatchEvent(new Event('resize')) });
+    MobileDrawer.init({
+      onResize: () => window.dispatchEvent(new Event('resize')),
+      onCover: px => SkillRenderer.setViewInset(px),
+    });
     MetalTable.init({ state, notify, eraBlockReason, races: RACES, clsColor, renderSidebar, renderClassTabs, triggerTabSlide, rebuildTree });
     Planner.init({ state, skillById: allSkillById, findDep: findDepSkill, reqLines: buildReqLines,
       talentsLeft: getTalentPointsRemaining, goTo: goToSkill, clsColor, notify, refresh: renderSidebar });

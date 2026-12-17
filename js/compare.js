@@ -1,6 +1,7 @@
 // ============================================================
 // Comparar personagens: dois saves (ou o atual e um save) lado a lado.
-// Mostra resumo, atributos, Defesas, perícias e talentos (só de um, de ambos).
+// Mostra resumo, atributos, Defesas, perícias, especialidades, armas e armaduras
+// e talentos (só de um, de ambos).
 // Aberto pela tela de Saves (botão "Comparar"). Só lê os dados; não muda nada.
 // ============================================================
 
@@ -36,8 +37,16 @@ const Compare = (() => {
       const seen = new Set();
       for (const sp of p.spikes || []) { spikePen += seen.has(sp.metal) ? 5 : 2; seen.add(sp.metal); }
     }
+    // Especialidades e equipamento (saves antigos não têm: viram listas vazias)
+    const exps = (Array.isArray(p.expertises) ? p.expertises : [])
+      .filter(e => e && String(e.name || '').trim()).map(e => String(e.name).trim());
+    const gear = (Array.isArray(p.gear) ? p.gear : []).filter(g => g && String(g.name || '').trim());
+    const worn = gear.find(g => g.kind === 'armadura' && g.equipped);
     return {
       name: p.name || 'Sem nome',
+      exps,
+      weapons: gear.filter(g => g.kind === 'arma').map(g => String(g.name).trim()),
+      armor: worn ? `${String(worn.name).trim()} (${parseInt(worn.deflect, 10) || 0})` : '—',
       level: p.level || 1,
       race: (races[p.race] || races.human).name,
       setting: SETTING[p.setting || 'stormlight'],
@@ -103,6 +112,10 @@ const Compare = (() => {
               ${Object.keys(A.def).map(k => row(k, A.def[k], B.def[k])).join('')}
               <tr class="cmp-sep"><th colspan="3">Perícias</th></tr>
               ${perNames.length ? perNames.map(n => row(n, A.per[n] || 0, B.per[n] || 0)).join('') : '<tr><td colspan="3" class="cmp-empty">Nenhuma graduação</td></tr>'}
+              <tr class="cmp-sep"><th colspan="3">Especialidades e equipamento</th></tr>
+              ${row('Especialidades', A.exps.join(', ') || '—', B.exps.join(', ') || '—', false)}
+              ${row('Armas', A.weapons.join(', ') || '—', B.weapons.join(', ') || '—', false)}
+              ${row('Armadura vestida (Deflexão)', A.armor, B.armor, false)}
             </tbody>
           </table>
           <p class="cmp-note">Defesas sem bônus de talentos ou da Bênção Kandra; a Espiritual já desconta as estacas.</p>

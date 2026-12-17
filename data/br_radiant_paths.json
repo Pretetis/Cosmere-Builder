@@ -18,7 +18,7 @@
       { "sub": "Gravitação", "rank": 1, "name": "Pancada Gravitacional", "deps": ["Primeiro Ideal"],                    "reqStat": null, "reqVal": 0 },
       { "sub": "Gravitação", "rank": 2, "name": "Projeções Múltiplas",   "deps": ["Pancada Gravitacional"],             "reqStat": null, "reqVal": 0 },
       { "sub": "Gravitação", "rank": 3, "name": "Projeção de Tiro",      "deps": ["Pancada Gravitacional"],             "reqStat": null, "reqVal": 0 },
-      { "sub": "Gravitação", "rank": 4, "name": "Mestre dos Céus",       "deps": ["Voo em Grupo", "Pancada Gravitacional"], "reqStat": null, "reqVal": 0 }
+      { "sub": "Gravitação", "rank": 4, "name": "Mestre dos Céus",       "deps": ["Voo em Grupo", "Projeção de Tiro"], "reqStat": null, "reqVal": 0 }
     ],
     "Abrasão": [
       { "sub": "Abrasão", "rank": 1, "name": "Movimento Sem Fricção",              "deps": ["Primeiro Ideal"],                                      "reqStat": null, "reqVal": 0 },
@@ -38,7 +38,7 @@
       { "sub": "Divisão", "rank": 1, "name": "Escapar Por Erodir",     "deps": ["Primeiro Ideal"],                           "reqStat": null, "reqVal": 0 },
       { "sub": "Divisão", "rank": 2, "name": "Enviar Faísca",          "deps": ["Decadência Corporal", "Escapar Por Erodir"], "reqStat": null, "reqVal": 0 },
       { "sub": "Divisão", "rank": 3, "name": "Faísca Inescapável",     "deps": ["Enviar Faísca"],                            "reqStat": null, "reqVal": 0 },
-      { "sub": "Divisão", "rank": 4, "name": "Entropia Desencadeada",  "deps": ["Labareda de Chamas", "Faísca Inescapável"], "reqStat": null, "reqVal": 0 }
+      { "sub": "Divisão", "rank": 4, "name": "Entropia Desencadeada",  "deps": ["Enviar Faísca", "Labareda de Chamas"], "reqStat": null, "reqVal": 0 }
     ],
     "Coesão": [
       { "sub": "Coesão", "rank": 1, "name": "Lança de Pedra",            "deps": ["Primeiro Ideal"],          "reqStat": null,    "reqVal": 0 },
@@ -78,7 +78,7 @@
       { "sub": "Progressão", "rank": 1, "name": "Crescimento Explosivo",  "deps": ["Primeiro Ideal"],       "reqStat": null,        "reqVal": 0 },
       { "sub": "Progressão", "rank": 2, "name": "Crescimento Excessivo",  "deps": ["Crescimento Explosivo"],"reqStat": null,        "reqVal": 0 },
       { "sub": "Progressão", "rank": 3, "name": "Progressão Confiável",   "deps": ["Crescimento Excessivo"],"reqStat": "Progressao","reqVal": 2 },
-      { "sub": "Progressão", "rank": 4, "name": "Fonte de Vida",          "deps": ["Regeneração Estendida"],"reqStat": null,        "reqVal": 0 }
+      { "sub": "Progressão", "rank": 4, "name": "Fonte de Vida",          "deps": ["Regeneração Estendida", "Progressão Confiável"],"reqStat": null,        "reqVal": 0 }
     ],
     "Transformação": [
       { "sub": "Transformação", "rank": 1, "name": "Defesa Transmutada",           "deps": ["Primeiro Ideal"],                   "reqStat": null,          "reqVal": 0 },
