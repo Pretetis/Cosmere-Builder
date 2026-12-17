@@ -113,6 +113,11 @@ test.describe('Recursos de uso', () => {
     await openApp(page);
     await loadCharacter(page, 'brumoso');
     await loadCharacter(page, 'radiante');
+    // Especialidade e armadura vestida no personagem aberto
+    await page.evaluate(() => {
+      App.state.profile.expertises = [{ name: 'Alethiano', kind: 'cultural' }];
+      App.state.profile.gear = [{ id: 'g1', kind: 'armadura', name: 'Couro', deflect: '1', equipped: true }];
+    });
     await page.click('#btn-save');
     await page.locator('.sm-cmp-btn[data-id="1001"]').click(); // save do Brumoso
     const modal = page.locator('#compare-modal');
@@ -123,6 +128,10 @@ test.describe('Recursos de uso', () => {
     // Brumoso tem 2 estacas de metais diferentes: Espiritual 10 + 2 + 2 − 4
     const esp = modal.locator('tr', { hasText: 'Espiritual' }).locator('td');
     await expect(esp.nth(1)).toHaveText('10');
+    const exp = modal.locator('tr', { hasText: 'Especialidades' }).locator('td');
+    await expect(exp.nth(0)).toHaveText('Alethiano');
+    await expect(exp.nth(1)).toHaveText('—');
+    await expect(modal.locator('tr', { hasText: 'Armadura vestida' }).locator('td').nth(0)).toHaveText('Couro (1)');
     await page.keyboard.press('Escape');
     await expect(modal).not.toHaveClass(/visible/);
     expect(page.__errors).toEqual([]);
@@ -144,6 +153,15 @@ test.describe('Recursos de uso', () => {
       return false;
     });
     expect(cached).toBe(true);
+    // Primeira visita: o service worker assume sem aviso
+    await expect(page.locator('#update-toast')).toHaveCount(0);
+    // Com o site já guardado, uma versão nova assumindo mostra o aviso de recarregar
+    await page.reload();
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
+    await expect(page.locator('#update-toast')).toBeVisible();
+    await page.click('#update-toast [data-a="later"]');
+    await expect(page.locator('#update-toast')).toHaveCount(0);
     expect(page.__errors).toEqual([]);
     });
   });

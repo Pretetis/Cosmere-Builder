@@ -33,12 +33,24 @@ const Planner = (() => {
     return i < 0;
   }
 
-  // Talentos que faltam até `skill` (inclusive), pré-requisitos primeiro
+  // Talentos que faltam até `skill` (inclusive), pré-requisitos primeiro.
+  // Vários pré-requisitos = basta um (talento de interseção): segue o caminho mais
+  // curto entre as opções. `seen` evita voltar pelo próprio talento (Extinguir ↔
+  // Dois Passos à Frente se pedem um ao outro como alternativa).
   function missingChain(skill, seen = new Set(), out = []) {
     if (!skill || seen.has(skill.id)) return out;
     seen.add(skill.id);
     if (state.unlockedSkills.has(skill.id)) return out;
-    for (const d of skill.deps || []) missingChain(findDep(skill, d), seen, out);
+    const deps = (skill.deps || []).map(d => findDep(skill, d)).filter(Boolean);
+    if (deps.length && !deps.some(d => state.unlockedSkills.has(d.id))) {
+      let best = null;
+      for (const d of deps) {
+        if (seen.has(d.id)) continue;
+        const sub = missingChain(d, new Set(seen), []);
+        if (!best || talentCost(sub) < talentCost(best)) best = sub;
+      }
+      for (const x of best || []) if (!seen.has(x.id)) { seen.add(x.id); out.push(x); }
+    }
     out.push(skill);
     return out;
   }
@@ -71,7 +83,7 @@ const Planner = (() => {
     for (const s of chain) {
       const deps = new Set(s.deps || []);
       for (const l of reqLines(s)) {
-        if (l.met || l.special || deps.has(l.text)) continue;
+        if (l.met || l.special || l.dep || deps.has(l.text)) continue;
         const text = l.text.replace(/\s*\(atual:[^)]*\)/, '');
         const m = text.match(/^(.*?)\s*\+(\d+)$/);
         const key = m ? m[1] : text;

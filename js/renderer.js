@@ -591,6 +591,31 @@ const SkillRenderer = (() => {
     if (mainGroup) mainGroup.traverse(o => { if (o.userData && o.userData.label) applyLabelBoost(o); });
   }
 
+  // Parte de baixo da tela coberta (gaveta do celular): a câmera recua e a imagem
+  // sobe para a árvore caber na faixa que sobra. A projeção inteira muda junto
+  // (setViewOffset + zoom), então o clique nos nós continua certo.
+  let _insetBottom = 0;
+  function applyViewInset() {
+    if (!camera || !renderer) return;
+    const h = renderer.domElement.clientHeight, w = renderer.domElement.clientWidth;
+    const inset = Math.min(_insetBottom, Math.max(0, h - 80));
+    if (inset > 0 && w > 0 && h > 0) {
+      // Recuo suave: em retrato a árvore já é limitada pela largura, não pela altura
+      camera.zoom = Math.max(0.4, Math.sqrt((h - inset) / h));
+      camera.setViewOffset(w, h, 0, inset / 2, w, h);
+    } else {
+      camera.zoom = 1;
+      camera.clearViewOffset();
+    }
+    camera.updateProjectionMatrix();
+  }
+  function setViewInset(px) {
+    const v = Math.max(0, Math.round(px || 0));
+    if (v === _insetBottom) return;
+    _insetBottom = v;
+    applyViewInset();
+  }
+
   function onResize() {
     const rect = renderer.domElement.parentElement.getBoundingClientRect();
     const tabs = _container.querySelector('.class-tabs');
@@ -601,6 +626,7 @@ const SkillRenderer = (() => {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    applyViewInset();
     updateLabelBoost(w);
   }
 
@@ -3220,6 +3246,6 @@ const SkillRenderer = (() => {
 
     requestAnimationFrame(animateStep);
   }
-  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes, focusSkill, setMarked, celebrate };
+  return { init, buildTree: buildSingleTree, buildAllTrees, buildMetalbornTree, updateStates, setCallbacks, clearTree, destroy, getViewMode, transitionToClass, setConfig, getConfig, setTheme, getTheme, setSpikes, getSpikes, focusSkill, setMarked, celebrate, setViewInset };
 
 })();
